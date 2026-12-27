@@ -12,6 +12,11 @@ add_project_arguments(
   '-DNIXQUERY_NIX_DIR="@0@"'.format(nix_dir),
   language: 'c')
 
+if host_machine.system() == 'darwin'
+  # Without it macOS hides what is not in POSIX, such as getting the terminal's width.
+  add_project_arguments('-D_DARWIN_C_SOURCE', language: 'c')
+endif
+
 deps = [
   cc.find_library('leveldb', has_headers: 'leveldb/c.h'),
   dependency('libcjson'),

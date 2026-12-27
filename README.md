@@ -96,6 +96,8 @@ nixpkgs   nixpkgs      (default)
 $ n$ config --flake ~/dotfiles
 ```
 
+In fish, write `'n$'` with quotes; bash, zsh and sh need none.
+
 When piped, results are tab-separated and nothing is cut. `man 'n$'` describes
 everything, including the fields and the exit codes.
 

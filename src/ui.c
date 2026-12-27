@@ -1,10 +1,3 @@
-/* TIOCGWINSZ is not in POSIX, but every supported system has it. */
-#if defined(__APPLE__)
-#define _DARWIN_C_SOURCE
-#else
-#define _DEFAULT_SOURCE
-#endif
-
 #include "ui.h"
 
 #include <stdarg.h>

@@ -136,7 +136,7 @@ static void explain_unknown_marks(const App *app) {
   const char *problem = "cannot tell which system or Home Manager packages were chosen by hand";
   if (!db) ui_error("%s: no index yet; run: n$", problem);
   else if (!*app->config.flake) ui_error("%s: no system configuration; set it with: n$ config --flake FLAKE", problem);
-  else ui_error("%s: %s could not be read by the last update; run: n$", problem, app->config.flake);
+  else ui_error("%s: %s could not be read by the last update, or does not cover this computer", problem, app->config.flake);
 }
 
 static bool add_dependencies(Rows *rows, const Installed *installed, const char *pattern) {
