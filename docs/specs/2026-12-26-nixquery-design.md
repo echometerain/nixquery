@@ -40,7 +40,7 @@ text files in its cache, and its settings, written by `n$ config`.
 | `n$ info PACKAGE` | Show a package's details |
 | `n$ has NAME` | Find the installed package with a command or desktop entry |
 | `n$ deps PACKAGE` | What a package needs |
-| `n$ used-by PACKAGE` | Installed packages that need it |
+| `n$ deps-on PACKAGE` | Installed packages that need it |
 | `n$ path PACKAGE` | Print an installed package's store path |
 | `n$ config` | Show or change settings |
 
@@ -228,7 +228,7 @@ $ "$(n$ path firefox)/bin/firefox"
 It never downloads a missing package; `nix build --no-link --print-out-paths` does
 that.
 
-### info, deps, used-by
+### info, deps, deps-on
 
 `info` prints name, version, description, homepage, licence, main command, where
 it comes from (nixpkgs or a flake input), whether it is installed, and manually,
@@ -249,20 +249,20 @@ For an installed package it also prints:
 | `size`, `with dependencies` | of its own outputs, and of everything it needs |
 | `depends on` | as `deps` |
 
-`dependent` is as `used-by`, and is also shown for a package that is only a dependency. When
+`dependent` is as `deps-on`, and is also shown for a package that is only a dependency. When
 piped, a field with several values has one row for each. On a terminal they are joined, and only
 the first 20 dependencies and dependents are shown.
 
 `deps` lists direct runtime dependencies. For a package that is not
 installed it asks the binary cache, which needs internet.
 
-`used-by` lists what depends directly on the package among everything the active
+`deps-on` lists what depends directly on the package among everything the active
 profiles need. Results that are not installed packages themselves are marked
-`dependency`, and the package asked about may be one too (`n$ used-by openssl`).
+`dependency`, and the package asked about may be one too (`n$ deps-on openssl`).
 Paths used only by old system generations are left out.
 
-`info`, `deps` and `used-by` name the outputs meant, unless it is only the main one:
-`gcc 16.2.0 (lib)`, or `openssl 3.5.1 (bin, out)`. When piped, `deps` and `used-by` have them in
+`info`, `deps` and `deps-on` name the outputs meant, unless it is only the main one:
+`gcc 16.2.0 (lib)`, or `openssl 3.5.1 (bin, out)`. When piped, `deps` and `deps-on` have them in
 the last column, separated by commas.
 
 PACKAGE is an attribute name (`ripgrep`, `python3Packages.requests`). If it is
@@ -297,7 +297,7 @@ source's hash if there are uncommitted changes.
 | `installed.tsv` | configuration flake, resolved profiles | installed packages: origin, mark, flake input, package set, size, pname, version, hidden, store paths; what is manually installed; and the store paths of packages that are not in a profile | `list`, also after a rebuild |
 
 The installed list is separate from the package list: `list` and `has` read only the first,
-so a download never changes what they print. `search`, `info`, `path`, `deps` and `used-by`
+so a download never changes what they print. `search`, `info`, `path`, `deps` and `deps-on`
 compare the two to find attributes.
 
 LevelDB was used first and removed: `search` reads every package anyway, 150,000 lines take
@@ -396,7 +396,7 @@ by itself, `homeConfigurations` is searched for `USER@HOST`, then `USER`.
 Two cases:
 
 - **Installed** packages always appear in `list`, `has`, `path` and
-  `used-by`, wherever they came from, because those read the profiles.
+  `deps-on`, wherever they came from, because those read the profiles.
 - **Not installed:** `search` also lists what each input of the configuration
   flake offers under `packages.<system>`, so `search` and `info` find it. These are
   shown as `zen-browser#twilight`. Reading them took 6 s here, while the package list

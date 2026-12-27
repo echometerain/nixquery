@@ -18,7 +18,7 @@ Blazingly fast 🚀 Nix package search
 | `n$ info PACKAGE` | Show package details |
 | `n$ has NAME` | Find the installed package that provides a binary or a desktop entry |
 | `n$ deps PACKAGE` | List a package's direct dependencies |
-| `n$ used-by PACKAGE` | List what depends on a package |
+| `n$ deps-on PACKAGE` | List what depends on a package |
 | `n$ path PACKAGE` | Print an installed package's store path |
 | `n$ config` | Show or change settings |
 | `n$` | Show help |
@@ -92,7 +92,7 @@ dependent           claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
 **List what depends on a package:**
 
 ```console
-$ n$ used-by jq
+$ n$ deps-on jq
 dunst           1.13.2
 home-manager    0-unstable-2026-08-06
 hyprshot        1.3.0

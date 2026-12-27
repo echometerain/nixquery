@@ -123,7 +123,7 @@ If nothing has exactly this name, desktop entries containing it are shown.
 Show what a package needs directly when it runs.
 For a package that is not installed, this asks cache.nixos.org.
 .TP
-.BI "n$ used\-by" " PACKAGE"
+.BI "n$ deps\-on" " PACKAGE"
 Show what needs a package directly, among everything the active profiles contain.
 .TP
 .BR "n$ path" " \fIPACKAGE\fR [" \-\-output " \fINAME\fR]"
@@ -184,7 +184,7 @@ T}
 has	T{
 name, version, file, \fBhidden\fR / empty
 T}
-deps, used\-by	T{
+deps, deps\-on	T{
 name, version, \fBdependency\fR / empty, outputs separated by commas / empty
 T}
 path	T{
@@ -199,7 +199,7 @@ The third field of
 .B list
 is empty if it is not known whether the package was manually installed.
 In
-.BR deps " and " used\-by ,
+.BR deps " and " deps\-on ,
 .B dependency
 means that the package is not an installed package itself.
 The outputs are empty if only the main one is meant; otherwise
@@ -277,7 +277,7 @@ downloads it to the store, as any Nix command would.
 n$ search json parser
 n$ list \-\-manual \(aqpython*\(aq
 n$ has rg
-n$ used\-by openssl
+n$ deps\-on openssl
 .EE
 .SH SEE ALSO
 .BR nix (1),

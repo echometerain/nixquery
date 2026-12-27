@@ -4,7 +4,7 @@ _nixquery() {
   local current=${COMP_WORDS[COMP_CWORD]} previous=${COMP_WORDS[COMP_CWORD - 1]} words=
   COMPREPLY=()
   if ((COMP_CWORD == 1)); then
-    words='list search info has deps used-by path config --help --version'
+    words='list search info has deps deps-on path config --help --version'
   else
     case ${COMP_WORDS[1]}:$previous in
       config:--flake | config:--nixpkgs)
@@ -16,7 +16,7 @@ _nixquery() {
       list:*) words='--manual --deps --size --set --source' ;;
       search:*) words='--all --limit --update' ;;
       config:*) words='--flake --nixpkgs' ;;
-      path:* | deps:* | used-by:*)
+      path:* | deps:* | deps-on:*)
         if [[ $current == -* && ${COMP_WORDS[1]} == path ]]; then
           words=--output
         else

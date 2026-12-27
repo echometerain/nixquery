@@ -151,8 +151,8 @@ is "has: a completely hidden package" "$out" "coreutils-full${t}9.12${t}bin/ls${
 busybox${t}1.36${t}bin/ls${t}hidden"
 run path busybox
 is "path: a completely hidden package" "$out" "$NIX_STORE_DIR/${hash}40-busybox-1.36-bin"
-run used-by busybox
-has_text "used-by: a completely hidden package" "$err" "no installed package needs busybox"
+run deps-on busybox
+has_text "deps-on: a completely hidden package" "$err" "no installed package needs busybox"
 run_list --manual
 is "list --manual" "$out" "cowsay${t}3.8.4${t}manual
 curl${t}8.17.0${t}manual
@@ -594,16 +594,16 @@ is "deps: unknown" "$err$code" 'n$: no package "ripgrpe"; similar names: ripgrep
 run deps 'zen-browser#twilight'
 is "deps: not in the cache" "$out$code" 2
 
-section "used-by"
-run used-by openssl
-is "used-by a dependency" "$out" "curl${t}8.17.0${t}${t}
+section "deps-on"
+run deps-on openssl
+is "deps-on a dependency" "$out" "curl${t}8.17.0${t}${t}
 ripgrep${t}15.2.0${t}${t}"
-run used-by curl
-is "used-by: nothing" "$out$code" 1
-is "used-by: nothing, message" "$err" 'n$: no installed package needs curl'
-run used-by nosuch
-is "used-by: unknown" "$out$code" 1
-is "used-by: unknown, message" "$err" 'n$: nothing installed contains "nosuch"'
+run deps-on curl
+is "deps-on: nothing" "$out$code" 1
+is "deps-on: nothing, message" "$err" 'n$: no installed package needs curl'
+run deps-on nosuch
+is "deps-on: unknown" "$out$code" 1
+is "deps-on: unknown, message" "$err" 'n$: nothing installed contains "nosuch"'
 
 section "config"
 run config
@@ -648,7 +648,7 @@ echo "flake=/config" > "$settings"
 section "help and errors"
 run --help
 is "--help" "$code$err" 0
-for word in list search info has deps used-by path config --update; do has_text "--help: $word" "$out" "$word"; done
+for word in list search info has deps deps-on path config --update; do has_text "--help: $word" "$out" "$word"; done
 help=$out
 run
 is "n$ alone shows the help" "$out$err$code" "${help}0"
@@ -672,7 +672,7 @@ old_path=$PATH
 mkdir "$base/tools"
 for tool in cat rm; do ln -s "$(command -v $tool)" "$base/tools/$tool"; done
 PATH=$base/tools
-for command in 'info ripgrep' 'deps hello' 'used-by jq' 'config --flake /x'; do
+for command in 'info ripgrep' 'deps hello' 'deps-on jq' 'config --flake /x'; do
   # shellcheck disable=SC2086
   run $command
   is "without Nix: $command" "$out$code" 2

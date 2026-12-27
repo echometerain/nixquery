@@ -28,9 +28,9 @@ by a digit. The outputs of one package (`jq-1.8.2-bin`, `jq-1.8.2-man`) are show
 An unusual ending stays in the version, so one package can take two lines: `shadow 4.20.4` and
 `shadow 4.20.4-su`.
 
-`info`, `deps` and `used-by` show which outputs are meant, unless it is only the main one:
+`info`, `deps` and `deps-on` show which outputs are meant, unless it is only the main one:
 `gcc 16.2.0 (lib)` is gcc's libraries, not the compiler. In `openssl 3.5.1 (bin, out)`, `out` is
-the main output. In `used-by` these are the outputs that need the package. Unusual outputs are
+the main output. In `deps-on` these are the outputs that need the package. Unusual outputs are
 part of the version here too: `gcc 16.2.0-libgcc`.
 
 ## Manually installed packages
@@ -81,7 +81,7 @@ several installed packages match, the first difference in this list decides:
 4. The first profile, in the order above.
 5. The first store path alphabetically, which starts with the hash and so is arbitrary.
 
-The path goes to stdout; a note on stderr names the others. `deps` and `used-by` choose in the same
+The path goes to stdout; a note on stderr names the others. `deps` and `deps-on` choose in the same
 way, without a note.
 
 Of a package with several outputs, `path` prints the one that contains `bin`, else the main one.

@@ -707,7 +707,7 @@ int command_search(const App *app, int argc, char **argv) {
   return code;
 }
 
-/* ---- info, deps and used-by ---- */
+/* ---- info, deps and deps-on ---- */
 
 /* Says that there is no such package, with up to three similar names. */
 static void print_unknown(const char *name, const PackageList *packages) {
@@ -1027,7 +1027,7 @@ int command_info(const App *app, int argc, char **argv) {
   bool is_there = false;
   char *pname = wanted_pname(app, package, name);
   if (!find_users(&installed, &requisites, pname, package ? package->version : NULL, &users, &is_there)) code = ERROR;
-  add_row_values(table, app, "dependent", &users, "used-by", name);
+  add_row_values(table, app, "dependent", &users, "deps-on", name);
   free(pname);
   table_print(table, &app->ui);
   installed_free(&installed);
@@ -1075,7 +1075,7 @@ int command_deps(const App *app, int argc, char **argv) {
   return code;
 }
 
-int command_used_by(const App *app, int argc, char **argv) {
+int command_deps_on(const App *app, int argc, char **argv) {
   const char *name = only_argument(argc, argv, "package");
   if (!name) return ERROR;
   Installed installed = load_matched(app);

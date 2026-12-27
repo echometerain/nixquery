@@ -14,7 +14,7 @@ _nixquery() {
     "info:show a package's details"
     'has:find what provides a command or desktop entry'
     'deps:show what a package needs'
-    'used-by:show the installed packages that need it'
+    'deps-on:show the installed packages that need it'
     "path:print an installed package's store path"
     'config:show or change settings'
   )
@@ -29,7 +29,7 @@ _nixquery() {
   case $command in
     list) _arguments '--manual[only manually installed packages]' '--deps[include dependencies]' '--size[largest first]' '--set[group by package set]' '--source[group by source]' '1:pattern:' ;;
     search) _arguments '--update[update the package list first]' '--all[show all results]' '--limit[show at most N results]:number:' '*:word:' ;;
-    deps | used-by) _arguments '1:package:_nixquery_installed' ;;
+    deps | deps-on) _arguments '1:package:_nixquery_installed' ;;
     path) _arguments '--output[print this output]:output:(out bin dev lib man doc info)' \
       '1:package:_nixquery_installed' ;;
     config) _arguments '--flake[system configuration]:flake:_directories' \
