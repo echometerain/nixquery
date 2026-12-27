@@ -1,0 +1,6 @@
+version	15.2.0
+description	Utility that searches
+homepage	https://example.org/ripgrep
+licence	Unlicense OR MIT
+command	rg
+path	@STORE@/00000000000000000000000000000012-ripgrep-15.2.0

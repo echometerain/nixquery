@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stands in for nix: "search" and "flake metadata". STUB_FAIL=search makes that one fail.
+[ -n "${STUB_LOG:-}" ] && echo "nix $*" >> "$STUB_LOG"
+while [ $# -gt 0 ]; do
+  case $1 in
+    --extra-experimental-features) shift 2 ;;
+    --*) shift ;;
+    *) break ;;
+  esac
+done
+case "$1 $2" in
+  search*)
+    case " ${STUB_FAIL:-} " in *" search "*) echo "error: search failed" >&2; exit 1 ;; esac
+    exec sh "$TEST_DIR/data/make-search.sh" ;;
+  "flake metadata")
+    for word; do [ "$word" = /missing ] && { echo "error: path '/missing' does not exist" >&2; exit 1; }; done
+    exit 0 ;;
+esac
+echo "error: stub: unknown command $*" >&2
+exit 1

@@ -27,12 +27,16 @@ lib = static_library('nixquery',
   'src/config.c',
   'src/index.c',
   'src/profiles.c',
+  'src/update.c',
   dependencies: deps)
 
 n = executable('n$', 'src/main.c', link_with: lib, dependencies: deps, install: true)
 
-foreach name : ['store_path', 'db', 'match', 'run', 'ui', 'config', 'profiles']
+foreach name : ['store_path', 'db', 'match', 'run', 'ui', 'config', 'profiles', 'update']
   test(name, executable('test_' + name, 'tests/test_' + name + '.c',
     include_directories: 'src', link_with: lib, dependencies: deps),
     env: {'TEST_DIR': meson.current_source_dir() / 'tests'})
 endforeach
+
+install_data('nix/common.nix', 'nix/set.nix', 'nix/paths.nix', 'nix/system.nix', 'nix/info.nix',
+  install_dir: nix_dir)

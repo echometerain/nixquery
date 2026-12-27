@@ -26,6 +26,9 @@ typedef struct {
   bool failed;      /* Nix could not be asked; the reason has been printed */
 } Installed;
 
+/* The active profiles, resolved, joined by ':'. Does not run Nix. */
+char *profiles_identity(void);
+
 Installed installed_load(Db *db); /* db may be NULL: no attributes or marks */
 void installed_free(Installed *installed);
 

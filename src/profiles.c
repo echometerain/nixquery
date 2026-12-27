@@ -158,25 +158,47 @@ static bool add_references(Installed *installed, size_t first, Db *db, Origin or
   return succeeded;
 }
 
-Installed installed_load(Db *db) {
-  Installed installed = {.identity = str_copy("")};
-  StrList links = profile_links();
-  for (size_t i = 0; i < links.count && i < PROFILE_COUNT && !installed.failed; i++) {
+/* The store paths of the active profiles, each once, and where they come from. */
+static StrList active_profiles(Origin from[PROFILE_COUNT]) {
+  StrList links = profile_links(), profiles = {0};
+  for (size_t i = 0; i < links.count && i < PROFILE_COUNT; i++) {
     char *resolved = realpath(links.items[i], NULL);
     char *profile = resolved ? store_path_root(resolved) : NULL;
-    free(resolved);
-    if (!profile || list_has(&installed.profiles, profile)) {
-      free(profile);
-      continue;
+    if (profile && !list_has(&profiles, profile)) {
+      from[profiles.count] = origins[i];
+      list_add(&profiles, profile);
     }
-    char *identity = str_format("%s%s%s", installed.identity, *installed.identity ? ":" : "", profile);
-    free(installed.identity);
-    installed.identity = identity;
-    list_add(&installed.profiles, profile);
-    installed.failed = !add_references(&installed, installed.count, db, origins[i], profile);
+    free(resolved);
     free(profile);
   }
   list_free(&links);
+  return profiles;
+}
+
+static char *join(const StrList *list) {
+  char *text = str_copy("");
+  for (size_t i = 0; i < list->count; i++) {
+    char *longer = str_format("%s%s%s", text, i ? ":" : "", list->items[i]);
+    free(text);
+    text = longer;
+  }
+  return text;
+}
+
+char *profiles_identity(void) {
+  Origin from[PROFILE_COUNT];
+  StrList profiles = active_profiles(from);
+  char *identity = join(&profiles);
+  list_free(&profiles);
+  return identity;
+}
+
+Installed installed_load(Db *db) {
+  Origin from[PROFILE_COUNT];
+  Installed installed = {.profiles = active_profiles(from)};
+  installed.identity = join(&installed.profiles);
+  for (size_t i = 0; i < installed.profiles.count && !installed.failed; i++)
+    installed.failed = !add_references(&installed, installed.count, db, from[i], installed.profiles.items[i]);
   return installed;
 }
 

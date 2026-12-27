@@ -1,0 +1,8 @@
+pkg	zen-browser#twilight	zen-twilight	1.28t	Private web browser
+path	@STORE@/00000000000000000000000000000042-zen-twilight-1.28t	zen-browser#twilight
+pkg	tools#calc	gnome-calculator	49.1	Calculator from another flake
+path	@STORE@/00000000000000000000000000000018-gnome-calculator-49.1	tools#calc
+manual	@STORE@/00000000000000000000000000000012-ripgrep-15.2.0	ripgrep
+manual	@STORE@/00000000000000000000000000000043-curl-8.18.0	curl
+known	system
+known	home
