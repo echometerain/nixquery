@@ -171,14 +171,28 @@ On a terminal, results are aligned, coloured and cut to its width.
 Otherwise each result is one line of fields separated by tabs, with nothing cut.
 New fields are only ever added at the end.
 .TS
-l l.
-list	name, version, \fBmanual\fR / \fBautomatic\fR / \fBdependency\fR / empty, bytes, set, source, \fBhidden\fR / empty
-search	name, version, \fBinstalled\fR / empty, description
-info	field, value; a field with several values has a row for each
-has	name, version, file, \fBhidden\fR / empty
-deps, used\-by	name, version, \fBdependency\fR / empty, outputs separated by commas / empty
-path	store path
-config	name, value, \fBdefault\fR / empty
+l lx.
+list	T{
+name, version, \fBmanual\fR / \fBautomatic\fR / \fBdependency\fR / empty, bytes, set, source, \fBhidden\fR / empty
+T}
+search	T{
+name, version, \fBinstalled\fR / empty, description
+T}
+info	T{
+field, value; a field with several values has a row for each
+T}
+has	T{
+name, version, file, \fBhidden\fR / empty
+T}
+deps, used\-by	T{
+name, version, \fBdependency\fR / empty, outputs separated by commas / empty
+T}
+path	T{
+store path
+T}
+config	T{
+name, value, \fBdefault\fR / empty
+T}
 .TE
 .PP
 The third field of
