@@ -15,12 +15,23 @@ void ui_warn(const char *format, ...);  /* "n$: warning: ..." on stderr */
 void ui_note(const char *format, ...);  /* as given, on stderr */
 void ui_hint(const Ui *ui, const char *format, ...); /* stderr, only on a terminal */
 
+/* A progress bar on stderr, only on a terminal. It is erased at the end. */
+typedef struct {
+  const char *label; /* NULL: not on a terminal */
+  int percent;       /* as shown; -1 if nothing is */
+} Progress;
+Progress progress_start(const char *label);
+void progress_set(Progress *progress, double done); /* 0 to 1; never goes back */
+void progress_end(Progress *progress); /* also before a message; progress_set shows it again */
+
 /* Aligned columns on a terminal; tab-separated fields when piped. */
 typedef struct Table Table;
 Table *table_new(size_t columns);
 void table_add(Table *table, const char *const cells[], const char *detail); /* detail: second line, or NULL */
+void table_heading(Table *table, const char *text); /* above the rows added next; for a terminal */
 void table_print(Table *table, const Ui *ui); /* prints and frees */
 
+char *ui_size(long long bytes); /* such as "4.9 MiB" */
 char *ui_cut(const char *text, int width); /* by characters, ends with "…" if cut */
 
 #endif

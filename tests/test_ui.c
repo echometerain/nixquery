@@ -34,7 +34,19 @@ static void check_table(Ui ui, const char *expected) {
   CHECK_STR(actual, expected);
 }
 
+static void check_size(long long bytes, const char *expected) {
+  char *size = ui_size(bytes);
+  CHECK_STR(size, expected);
+  free(size);
+}
+
 int main(void) {
+  check_size(0, "0 B");
+  check_size(1023, "1023 B");
+  check_size(1024, "1.0 KiB");
+  check_size(1048575, "1.0 MiB");
+  check_size(5LL << 30, "5.0 GiB");
+
   check_cut("naïve café", 6, "naïve…");
   check_cut("naïve café", 10, "naïve café");
   check_cut("naïve café", 9, "naïve ca…");

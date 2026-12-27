@@ -41,6 +41,8 @@ run() {
   code=$?
   out=$(cat "$base/out") err=$(cat "$base/err")
 }
+cut=$(command -v cut) # some tests have an empty PATH
+run_list() { run list "$@"; out=$(printf "%s" "$out" | "$cut" -f 1-3); } # without the size, set and source
 run_tty() { export NIXQUERY_TTY=1; run "$@"; unset NIXQUERY_TTY; }
 is() { # WHAT ACTUAL EXPECTED
   [ "$2" = "$3" ] && return
@@ -63,20 +65,27 @@ is "only list writes the installed list" "$(ls "$XDG_CACHE_HOME" 2>/dev/null)" "
 
 section "list when the configuration cannot be read"
 export STUB_FAIL=manual
-run list jq
+run_list jq
 is "list: no marks" "$out" "jq${t}1.7${t}
 jq${t}1.8.2${t}"
 has_text "list: says that it cannot read" "$err" "cannot read /config: manual failed"
-run list --manual
+run_list --manual
 has_text "list --manual says why" "$err" "/config could not be read"
 is "list --manual still lists nix profile packages" "$out" "cowsay${t}3.8.4${t}manual
 firefox${t}163.0${t}manual"
 unset STUB_FAIL
 
 section "list"
-run list
-is "list: reads the configuration once" "$err" "Reading which packages /config chooses by hand."
-run list
+run_list
+is "list: reads the configuration once" "$err" "Rebuilding the installed index."
+installed=$cache/installed.tsv
+source_of() { awk -F "$t" -v name="$1" '$1 == "package" && $7 == name { print $4 "/" $5 }' "$installed"; }
+is "sources: nixpkgs" "$(source_of ripgrep)" "nixpkgs/pkgs"
+is "sources: by pname if the version differs" "$(source_of curl)" "nixpkgs/pkgs"
+is "sources: a flake input" "$(source_of gnome-calculator)" "tools/"
+is "sources: a set, from Home Manager" "$(source_of htop)" "nixpkgs/kdePackages"
+is "sources: unknown" "$(source_of procps)" "/"
+run_list
 is "list, piped" "$out" "coreutils-full${t}9.12${t}automatic
 cowsay${t}3.8.4${t}manual
 curl${t}8.17.0${t}manual
@@ -92,28 +101,52 @@ ripgrep${t}15.2.0${t}manual"
 is "list exit code" "$code" 0
 listed=$out
 export STUB_LOG=$base/log
-run list
+run_list
 is "list again: the same, without Nix" "$out$err$(cat "$STUB_LOG" 2>/dev/null)" "$listed"
 unset STUB_LOG
 run_tty list 'c*'
-is "list on a terminal" "$out" "coreutils-full   9.12     automatic
-cowsay           3.8.4
-curl             8.17.0"
-run list --manual
+is "list on a terminal" "$out" "coreutils-full   9.12         14.0 MiB          system
+cowsay           3.8.4    *   16.0 MiB          system
+curl             8.17.0   *   25.0 MiB   pkgs   system"
+run list ripgrep
+is "list: size, set and source" "$out" "ripgrep${t}15.2.0${t}manual${t}12582912${t}pkgs${t}system"
+run list jq
+is "list: the size of all outputs" "$out" "jq${t}1.7${t}automatic${t}23068672${t}${t}system
+jq${t}1.8.2${t}automatic${t}22020096${t}${t}system"
+run list --size '*o*p*'
+is "list --size" "$(printf '%s' "$out" | cut -f 1)" "$(printf '%s\n' htop procps)"
+run list --source --size
+is "list --source --size" "$(printf '%s' "$out" | cut -f 1,2,6 | head -5)" "htop${t}3.4.1${t}home-manager
+firefox${t}163.0${t}profile
+curl${t}8.17.0${t}system
+jq${t}1.7${t}system
+jq${t}1.8.2${t}system"
+is "list --source: a flake input" "$(printf '%s' "$out" | tail -1 | cut -f 1,6)" "gnome-calculator${t}tools"
+run_tty list --set '*c*u*'
+is "list --set on a terminal" "$out" "pkgs: 1 package, 25.0 MiB
+curl               8.17.0   *   25.0 MiB   pkgs   system
+
+unknown set: 2 packages, 32.0 MiB
+coreutils-full     9.12         14.0 MiB          system
+gnome-calculator   49.1         18.0 MiB          tools"
+run_tty list --set --source htop
+is "list --set --source on a terminal" "$out" "home-manager, kdePackages: 1 package, 21.0 MiB
+htop   3.4.1   21.0 MiB   kdePackages   home-manager"
+run list --deps --size openssl
+is "list --deps: sizes are added up" "$out" "openssl${t}3.0.18${t}dependency${t}55574528${t}${t}
+openssl${t}3.5.1${t}dependency${t}47185920${t}${t}"
+run_list --manual
 is "list --manual" "$out" "cowsay${t}3.8.4${t}manual
 curl${t}8.17.0${t}manual
 firefox${t}163.0${t}manual
 ripgrep${t}15.2.0${t}manual"
 is "list --manual has nothing to explain" "$err" ""
-manual=$out
-run list --manual-installed
-is "list --manual-installed" "$out" "$manual"
-run list --installed RIP
-is "list --installed ignores case" "$out" "ripgrep${t}15.2.0${t}manual"
-run list --deps openssl
+run_list RIP
+is "list ignores case" "$out" "ripgrep${t}15.2.0${t}manual"
+run_list --deps openssl
 is "list --deps" "$out" "openssl${t}3.0.18${t}dependency
 openssl${t}3.5.1${t}dependency"
-run list openssl
+run_list openssl
 is "list without --deps" "$out$code" 1
 run list a b
 is "list with two patterns" "$code" 2
@@ -121,20 +154,25 @@ run list --nonsense
 is "list with an unknown option" "$code" 2
 
 # Only a profile of the user's own changes, as after nix-env or nix profile
+export STUB_LOG=$base/log
+: > "$STUB_LOG"
 export NIXQUERY_PROFILES="$base/profiles/system::$base/profiles/user::$base/profiles/default"
-run list
-is "nix-env: the list is updated without reading the configuration" "$err" ""
+run_list
+is "nix-env: the list is updated" "$err" "Rebuilding the installed index."
+is "nix-env: the configuration is not read" "$(grep -c manual.nix "$STUB_LOG")" 0
+unset STUB_LOG
+is "nix-env: with the same sources" "$(source_of curl) $(source_of htop)" "nixpkgs/pkgs nixpkgs/kdePackages"
 is "nix-env: with the same marks" "$out" "$(printf '%s\n' "$listed" "foo${t}1.0${t}automatic" | LC_ALL=C sort)"
 # Another system profile, as after a rebuild
 export NIXQUERY_PROFILES="$base/profiles/system"
-run list cowsay
-is "a rebuild: the list is updated" "$out$err" "cowsay${t}3.8.4${t}automaticReading which packages /config chooses by hand."
+run_list cowsay
+is "a rebuild: the list is updated" "$out$err" "cowsay${t}3.8.4${t}automaticRebuilding the installed index."
 export NIXQUERY_PROFILES="$base/profiles/system::$base/profiles/user::$base/profiles/default" STUB_FAIL=manual
-run list ripgrep
+run_list ripgrep
 is "a rebuild: old marks are used if new ones cannot be read" "$out" "ripgrep${t}15.2.0${t}manual"
 unset STUB_FAIL
 NIXQUERY_PROFILES=$system_and_user
-run list
+run_list
 
 section "path"
 run path jq
@@ -162,10 +200,30 @@ is "path without a package" "$code" 2
 section "the first search"
 run search cowsay
 is "the first search downloads the list" "$out" "cowsay${t}3.8.4${t}installed${t}Program which generates ASCII pictures of a cow with a message"
-is "the first search says so" "$err" "Reading the packages of /config's flake inputs.
-Downloading the package list of nixpkgs 1fbe61b."
-run list
+is "the first search says so" "$err" "Rebuilding the search index: reading the packages of /config's flake inputs.
+Rebuilding the search index: downloading the package list of nixpkgs 1fbe61b."
+run_list
 is "the installed list does not depend on the package list" "$out" "$listed"
+
+section "files from another nixquery"
+sed '1s/^nixquery [^ ]* [^'"$t"']*/nixquery 0.1.0 another/' "$installed" > "$base/other" && cp "$base/other" "$installed"
+cp "$base/other" "$cache/packages.tsv"
+run path jq
+is "another commit: works without the files" "$out" "$NIX_STORE_DIR/${hash}10-jq-1.8.2-bin"
+is "another commit: the files are deleted" "$(ls "$cache")" "inputs.tsv"
+run_list
+is "another commit: the installed list is made again" "$out$err" "${listed}Rebuilding the installed index."
+run search cowsay
+has_text "another commit: the package list is downloaded again" "$err" "downloading the package list"
+
+section "progress bars"
+rm -r "$cache"
+run_tty search cowsay
+has_text "progress: search index" "$err" "[##############################] 100% search index"
+has_text "progress: flake inputs" "$err" "100% flake inputs"
+run_tty list cowsay
+has_text "progress: installed index" "$err" "[###############---------------]  50% installed index"
+has_text "progress: erased" "$err" "100% installed index$(printf '\r\033[K')"
 
 section "path by attribute"
 run path 'tools#calc'
@@ -277,8 +335,14 @@ run search 'c++'
 is "search: c++" "$out" "libsigcxx${t}3.6${t}${t}Typesafe callback system"
 run search '['
 is "search: [" "$out" "brackets${t}1.0${t}${t}Editor [discontinued] for *"
-run search '*'
-is "search: *" "$out" "brackets${t}1.0${t}${t}Editor [discontinued] for *"
+run search 'rip*ep'
+is "search: *" "$(printf '%s' "$out" | cut -f1)" "ripgrep"
+run search 'ripgre?'
+is "search: ?" "$(printf '%s' "$out" | cut -f1)" "ripgrep"
+run search 'emacs*.bench*'
+is "search: * in a set" "$(printf '%s' "$out" | cut -f1)" "emacsPackages.benchstat"
+run search 'qqq*'
+is "search: * without a match" "$out$code$err" '1n$: no package matches "qqq*"'
 run search ''
 is "search: empty word" "$out$code" 2
 run search rip ''
@@ -310,7 +374,7 @@ mkdir -p "$releases/files/$new"
 echo '{"packages":{"cowsay":{"pname":"cowsay","version":"4.0","meta":{}}},"version":2}' | "$pack" > "$releases/files/$new/packages.json.br"
 run search cowsay
 is "a new revision: updated" "$out" "cowsay${t}4.0${t}installed${t}"
-is "a new revision: says so" "$err" "Downloading the package list of nixpkgs 2222222."
+is "a new revision: says so" "$err" "Rebuilding the search index: downloading the package list of nixpkgs 2222222."
 mv "$releases" "$base/offline"
 run search cowsay
 is "offline: not needed for the same revision" "$out$err" "cowsay${t}4.0${t}installed${t}"
@@ -323,7 +387,7 @@ is "offline: --update keeps the old list too" "$out" "cowsay${t}4.0${t}installed
 mv "$base/offline" "$releases"
 run search --update cowsay
 is "no published list: --update reads it from Nix" "$out" "$result"
-has_text "no published list: says so" "$err" "Reading the packages of nixpkgs."
+has_text "no published list: says so" "$err" "Rebuilding the search index: reading the packages of nixpkgs."
 run search python3Packages.
 is "read from Nix: the extra sets" "$out" "python3Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
 is "read from Nix for this revision: no reminder" "$err" ""
@@ -339,7 +403,7 @@ is "custom: not updated by itself" "$out" "$result"
 has_text "custom: another nixpkgs" "$err" "the package list is not from the current nixpkgs"
 run search --update cowsay
 is "custom: --update" "$out" "$result"
-has_text "custom: --update reads it" "$err" "Reading the packages of /my/nixpkgs."
+has_text "custom: --update reads it" "$err" "Rebuilding the search index: reading the packages of /my/nixpkgs."
 reminder='To update it, run: n$ search --update'
 run search cowsay
 is "custom: reminder, today" "$err" "Package list last updated today. $reminder"
@@ -352,7 +416,7 @@ days_ago 12
 run_tty search qqqqqqqq
 is "custom: reminder at every search" "$err" "n\$: no package matches \"qqqqqqqq\"
 Package list last updated 12 days ago. $reminder"
-run list cowsay
+run_list cowsay
 is "custom: no reminder for the installed list" "$err" ""
 export STUB_FAIL=search
 run search --update cowsay
@@ -395,10 +459,10 @@ is "inputs: not tried at every search" "$err" ""
 unset STUB_FAIL
 echo three > "$HOME/flake/flake.lock"
 run search 'zen-browser#'
-is "inputs: read again when flake.lock changes" "$err" "Reading the packages of $HOME/flake's flake inputs."
+is "inputs: read again when flake.lock changes" "$err" "Rebuilding the search index: reading the packages of $HOME/flake's flake inputs."
 echo "flake=/config" > "$settings"
 run search cowsay
-run list
+run_list
 
 section "info"
 run info ripgrep
@@ -409,14 +473,24 @@ homepage${t}https://example.org/ripgrep
 licence${t}Unlicense OR MIT
 command${t}rg
 from${t}nixpkgs
-installed${t}yes, by hand"
+installed${t}yes, by hand
+binary${t}rg
+path${t}$NIX_STORE_DIR/${hash}12-ripgrep-15.2.0
+size${t}12582912
+with dependencies${t}30408704
+dependency${t}openssl 3.5.1"
 run info firefox
 is "info: another version is installed" "$out" "name${t}firefox
 version${t}164.0
 description${t}Web browser
 from${t}nixpkgs
 installed${t}yes, by hand
-installed version${t}163.0"
+installed version${t}163.0
+hidden binary${t}firefox
+version in use${t}162.0.1
+path${t}$NIX_STORE_DIR/${hash}20-firefox-163.0
+size${t}20971520
+with dependencies${t}20971520"
 run info 'zen-browser#twilight'
 is "info: a flake input" "$out" "name${t}zen-browser#twilight
 version${t}1.28t
@@ -512,22 +586,10 @@ run config
 is "config: odd lines are ignored" "$code" 0
 echo "flake=/config" > "$settings"
 
-section "aliases"
-same() { # ALIAS NAME ARGUMENT
-  run "$1" "$3"; alias_result=$code$out$err
-  run "$2" "$3"
-  is "$1 is $2" "$alias_result" "$code$out$err"
-}
-same show info ripgrep
-same provides has rg
-same depends deps ripgrep
-same rdepends used-by openssl
-
 section "help and errors"
 run --help
 is "--help" "$code$err" 0
 for word in list search info has deps used-by path config --update; do has_text "--help: $word" "$out" "$word"; done
-case $out in *rdepends*|*'n$ provides'*) is "--help does not list aliases" "$out" "" ;; esac
 help=$out
 run
 is "n$ alone shows the help" "$out$err$code" "${help}0"
@@ -559,12 +621,12 @@ for command in 'info ripgrep' 'deps hello' 'used-by jq' 'config --flake /x'; do
 done
 run search cowsay
 is "search needs no Nix" "$out$err$code" "${result}0"
-run list
+run_list
 is "list needs no Nix" "$out$err$code" "${listed}0"
 run has rg
 is "has needs no Nix" "$code" 0
 rm "$cache/installed.tsv"
-run list
+run_list
 is "list without Nix or an installed list" "$out$code" 2
 PATH=$old_path
 

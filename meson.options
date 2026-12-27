@@ -1,0 +1,2 @@
+option('commit', type: 'string', value: '',
+  description: 'The nixquery commit being built. Asks git if empty.')

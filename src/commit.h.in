@@ -1,0 +1,2 @@
+/* Made by Meson. */
+#define NIXQUERY_COMMIT "@VCS_TAG@"

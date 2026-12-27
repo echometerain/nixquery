@@ -55,15 +55,29 @@ static Running start(char *const argv[], bool allow_unfree) {
   return (Running){.child = child, .out = out[0], .error = error[0]};
 }
 
-static RunResult finish(const Running *running) {
+/* Passes on the complete lines after *seen. */
+static void watch(const Watcher *watcher, Buffer *buffer, size_t *seen) {
+  char *end;
+  while (*seen < buffer->length && (end = memchr(buffer->text + *seen, '\n', buffer->length - *seen))) {
+    *end = '\0';
+    watcher->line(buffer->text + *seen, watcher->context);
+    *end = '\n';
+    *seen = (size_t)(end + 1 - buffer->text);
+  }
+}
+
+static RunResult finish(const Running *running, const Watcher *watcher) {
   /* Both at once: a program that fills one pipe would otherwise wait forever. */
   Buffer buffers[2] = {{0}, {0}};
   struct pollfd files[2] = {{.fd = running->out, .events = POLLIN}, {.fd = running->error, .events = POLLIN}};
+  size_t seen = 0;
   while (files[0].fd >= 0 || files[1].fd >= 0) {
     if (poll(files, 2, -1) < 0) continue;
     for (int i = 0; i < 2; i++) {
       if (files[i].fd < 0 || !files[i].revents) continue;
-      if (read_some(&buffers[i], files[i].fd)) continue;
+      bool more = read_some(&buffers[i], files[i].fd);
+      if (watcher && i == 1) watch(watcher, &buffers[i], &seen);
+      if (more) continue;
       close(files[i].fd);
       files[i].fd = -1;
     }
@@ -79,8 +93,12 @@ static RunResult finish(const Running *running) {
 }
 
 RunResult run(char *const argv[]) {
+  return run_watched(argv, NULL);
+}
+
+RunResult run_watched(char *const argv[], const Watcher *watcher) {
   Running running = start(argv, false);
-  return finish(&running);
+  return finish(&running, watcher);
 }
 
 void run_result_free(RunResult *result) {
@@ -120,8 +138,8 @@ Running run_nix_file_start(const char *file, const NixArg *args, size_t count) {
   return running;
 }
 
-char *run_nix_file_finish(const Running *running, char **error) {
-  RunResult result = finish(running);
+char *run_nix_file_finish(const Running *running, const Watcher *watcher, char **error) {
+  RunResult result = finish(running, watcher);
   if (result.status == 0) {
     free(result.error);
     return result.out;
@@ -133,5 +151,5 @@ char *run_nix_file_finish(const Running *running, char **error) {
 
 char *run_nix_file(const char *file, const NixArg *args, size_t count, char **error) {
   Running running = run_nix_file_start(file, args, count);
-  return run_nix_file_finish(&running, error);
+  return run_nix_file_finish(&running, NULL, error);
 }

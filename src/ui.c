@@ -9,7 +9,7 @@
 
 #include "str.h"
 
-enum { GAP = 3, INDENT = 2 };
+enum { GAP = 3, INDENT = 2, BAR_WIDTH = 30 };
 
 static bool is_set(const char *variable) {
   const char *value = getenv(variable);
@@ -66,6 +66,27 @@ void ui_hint(const Ui *ui, const char *format, ...) {
   va_end(args);
 }
 
+Progress progress_start(const char *label) {
+  bool terminal = isatty(STDERR_FILENO) || is_set("NIXQUERY_TTY");
+  Progress progress = {.label = terminal ? label : NULL, .percent = -1};
+  progress_set(&progress, 0);
+  return progress;
+}
+
+void progress_set(Progress *progress, double done) {
+  int percent = done >= 1 ? 100 : done > 0 ? (int)(done * 100) : 0;
+  if (!progress->label || percent <= progress->percent) return;
+  progress->percent = percent;
+  char bar[BAR_WIDTH + 1] = "";
+  for (int i = 0; i < BAR_WIDTH; i++) bar[i] = i < percent * BAR_WIDTH / 100 ? '#' : '-';
+  fprintf(stderr, "\r[%s] %3d%% %s", bar, percent, progress->label);
+}
+
+void progress_end(Progress *progress) {
+  if (progress->label && progress->percent >= 0) fputs("\r\033[K", stderr);
+  progress->percent = -1;
+}
+
 /* Whether a byte starts a UTF-8 character, rather than continuing one. */
 static bool starts_character(char c) {
   return ((unsigned char)c & 0xC0) != 0x80;
@@ -86,11 +107,21 @@ char *ui_cut(const char *text, int width) {
   return str_format("%.*s…", (int)(end - text), text);
 }
 
+char *ui_size(long long bytes) {
+  static const char *const units[] = {"KiB", "MiB", "GiB", "TiB"};
+  if (bytes < 1024) return str_format("%lld B", bytes);
+  double size = (double)bytes / 1024;
+  int unit = 0;
+  for (; size >= 1023.95 && unit < 3; unit++) size /= 1024;
+  return str_format("%.1f %s", size, units[unit]);
+}
+
 struct Table {
   size_t columns;
   StrList cells;   /* row after row */
   StrList details; /* one per row */
   bool *has_detail;
+  bool *is_heading; /* the text is in details */
 };
 
 Table *table_new(size_t columns) {
@@ -99,12 +130,22 @@ Table *table_new(size_t columns) {
   return table;
 }
 
-void table_add(Table *table, const char *const cells[], const char *detail) {
+static void add_row(Table *table, const char *const cells[], const char *detail, bool is_heading) {
   size_t row = table->details.count;
-  for (size_t i = 0; i < table->columns; i++) list_add(&table->cells, cells[i]);
+  for (size_t i = 0; i < table->columns; i++) list_add(&table->cells, cells ? cells[i] : "");
   list_add(&table->details, detail ? detail : "");
   table->has_detail = mem_resize(table->has_detail, row + 1, sizeof *table->has_detail);
   table->has_detail[row] = detail != NULL;
+  table->is_heading = mem_resize(table->is_heading, row + 1, sizeof *table->is_heading);
+  table->is_heading[row] = is_heading;
+}
+
+void table_add(Table *table, const char *const cells[], const char *detail) {
+  add_row(table, cells, detail, false);
+}
+
+void table_heading(Table *table, const char *text) {
+  add_row(table, NULL, text, true);
 }
 
 static void print_piped(const Table *table, size_t row) {
@@ -115,6 +156,10 @@ static void print_piped(const Table *table, size_t row) {
 }
 
 static void print_aligned(const Table *table, size_t row, const int *widths, const Ui *ui) {
+  if (table->is_heading[row]) {
+    printf("%s%s%s%s\n", row ? "\n" : "", ui->colour ? "\033[1;4m" : "", table->details.items[row], ui->colour ? "\033[0m" : "");
+    return;
+  }
   char *const *cells = &table->cells.items[row * table->columns];
   int spaces = 0; /* printed only if more text follows */
   for (size_t i = 0; i < table->columns; i++) {
@@ -149,5 +194,6 @@ void table_print(Table *table, const Ui *ui) {
   list_free(&table->cells);
   list_free(&table->details);
   free(table->has_detail);
+  free(table->is_heading);
   free(table);
 }

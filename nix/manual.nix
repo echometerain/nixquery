@@ -1,10 +1,15 @@
-# The packages that a system configuration flake chooses by hand. Rows:
-#   manual <store path> <pname>
+# The packages of a system configuration flake: which ones were chosen by hand, and where
+# each one comes from. Rows:
+#   manual <name> <pname>
+#   from <name> <pname> <flake input> <package set>      (either may be empty: unknown)
 #   known system|home      (that part of the configuration could be read)
+# Store paths are not used: Nix would have to work out how to build everything, which takes
+# three times as long.
 { flake, host, user }:
 let
   c = import ./common.nix;
   f = builtins.getFlake flake;
+  system = builtins.currentSystem;
 
   cfg = f.nixosConfigurations.${host} or f.darwinConfigurations.${host} or null;
   home = f.homeConfigurations."${user}@${host}" or f.homeConfigurations.${user} or null;
@@ -14,16 +19,51 @@ let
   userOpts = opts.users.users.valueMeta.attrs.${user}.configuration.options or { };
 
   # Module collections whose packages count as automatic.
-  own = builtins.filter (p: p != null) (map (i: let v = f.inputs.${i}; in
-    if v ? nixosModules.home-manager || v ? darwinModules.home-manager || v ? lib.darwinSystem
-    then "${c.plain v.outPath}/" else null) (builtins.attrNames f.inputs));
+  inputs = builtins.attrNames (f.inputs or { });
+  source = i: "${c.plain f.inputs.${i}.outPath}/";
+  own = map source (builtins.filter (i: let v = f.inputs.${i}; in
+    v ? nixosModules.home-manager || v ? darwinModules.home-manager || v ? lib.darwinSystem) inputs);
   starts = prefix: s: builtins.substring 0 (builtins.stringLength prefix) s == prefix;
   automatic = file: builtins.match ".*/nixos/modules/.*" file != null || builtins.any (p: starts p file) own;
-  manual = option: builtins.concatStringsSep "" (builtins.concatMap (d:
-    if automatic (toString d.file) then [ ]
-    else builtins.concatMap (p: map (o: c.row [ "manual" o (p.pname or p.name or "") ]) (c.outputPaths p)) d.value)
-    (option.definitionsWithLocations or [ ]));
-  part = label: option: if option == null then "" else manual option + c.row [ "known" label ];
-in part "system" (opts.environment.systemPackages or null)
-  + (if userOpts ? packages then manual userOpts.packages else "")
-  + part "home" (homeOpts.home.packages or null)
+
+  nameOf = p: p.pname or p.name or "";
+  # The same name, defined in the same place.
+  same = p: q: c.try false (c.isPackage q && q.name == p.name && position q == position p);
+  first = list: if list == [ ] then "" else builtins.head list;
+  position = p: c.try "" (c.plain (p.meta.position or ""));
+
+  # What the inputs offer, by pname.
+  offered = builtins.groupBy (o: o.pname) (builtins.concatMap (input:
+    let ps = c.try { } (builtins.mapAttrs (n: p: { inherit input; pname = nameOf p; })
+          (f.inputs.${input}.packages.${system} or { }));
+    in map (n: ps.${n} // { package = f.inputs.${input}.packages.${system}.${n}; }) (builtins.attrNames ps)) inputs);
+  # The input that offers this package, else the one whose source defines it.
+  inputOf = p: let offers = builtins.filter (o: same p o.package) (offered.${nameOf p} or [ ]); in
+    if offers != [ ] then (builtins.head offers).input
+    else first (builtins.filter (i: starts (source i) (position p)) inputs);
+
+  # The set in which the package has its own name; "pkgs" is the top level.
+  pkgs = cfg.pkgs or home.pkgs or { };
+  sets = [
+    "kdePackages" "python3Packages" "gnomeExtensions" "emacsPackages" "vimPlugins" "tmuxPlugins" "fishPlugins"
+    "perlPackages" "haskellPackages" "luaPackages" "rPackages" "linuxPackages" "llvmPackages" "gst_all_1"
+    "jetbrains" "nerd-fonts" "hunspellDicts" "aspellDicts" "libsForQt5" "qt6"
+  ];
+  setOf = p: let name = nameOf p; in
+    if builtins.match ".*/pkgs/by-name/.*" (position p) != null || same p (pkgs.${name} or null) then "pkgs"
+    else first (builtins.filter (s: c.try false (pkgs ? ${s}.${name}) && same p pkgs.${s}.${name}) sets);
+
+  chosen = option: builtins.concatMap (d: map (package: { inherit package; manual = !automatic (toString d.file); })
+    (builtins.filter c.isPackage d.value)) (option.definitionsWithLocations or [ ]);
+  describe = { package, manual }: let names = [ (c.plain (package.name or "")) (nameOf package) ]; in
+    c.step ((if manual then c.row ([ "manual" ] ++ names) else "")
+      + c.row ([ "from" ] ++ names ++ [ (inputOf package) (setOf package) ]));
+
+  systemOption = opts.environment.systemPackages or null;
+  homeOption = homeOpts.home.packages or null;
+  packages = (if systemOption == null then [ ] else chosen systemOption)
+    ++ (if userOpts ? packages then chosen userOpts.packages else [ ])
+    ++ (if homeOption == null then [ ] else chosen homeOption);
+in c.steps (builtins.length packages) (builtins.concatStringsSep "" (map describe packages)
+  + (if systemOption == null then "" else c.row [ "known" "system" ])
+  + (if homeOption == null then "" else c.row [ "known" "home" ]))

@@ -1,11 +1,11 @@
 #include "update.h"
 
-#include <cjson/cJSON.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <yyjson.h>
 
 #include "cache.h"
 #include "known.h"
@@ -14,6 +14,29 @@
 #include "run.h"
 #include "str.h"
 #include "ui.h"
+
+/* ---- Progress ---- */
+
+/* A part of a progress bar that shows how far a Nix program is. */
+typedef struct {
+  Progress *progress;
+  double start, end; /* of this part of the bar */
+  long done, total;
+} Part;
+
+/* Counts the steps that our expressions report (see common.nix), or the packages that
+ * "nix search" reports. */
+static void count_step(const char *line, void *context) {
+  static const char steps[] = "trace: nixquery steps ", step[] = "trace: nixquery step";
+  static const char package[] = "evaluating 'legacyPackages.";
+  Part *part = context;
+  if (strncmp(line, steps, strlen(steps)) == 0) part->total = atol(line + strlen(steps));
+  else if (strcmp(line, step) == 0 || strncmp(line, package, strlen(package)) == 0) part->done++;
+  else return;
+  if (part->total <= 0) return;
+  double done = part->done < part->total ? (double)part->done / (double)part->total : 1;
+  progress_set(part->progress, part->start + (part->end - part->start) * done);
+}
 
 /* ---- Available packages ---- */
 
@@ -69,6 +92,11 @@ static const char *const EXTRA_SETS[] = {
   "emacsPackages", "rPackages", "python3Packages", "luaPackages", "coqPackages", "beamPackages",
 };
 
+/* About how many packages and sets "nix search" goes through. It does not say beforehand. */
+enum { SEARCH_STEPS = 124000 };
+/* How much of the time it takes; the rest is for the extra sets. */
+#define SEARCH_SHARE 0.8
+
 static void add_field(Buffer *rows, const char *text, const char *end) {
   for (const char *c = text ? text : ""; *c; c++) buffer_add(rows, strchr("\t\n\r", *c) ? " " : c, 1);
   buffer_add(rows, end, 1);
@@ -76,50 +104,65 @@ static void add_field(Buffer *rows, const char *text, const char *end) {
 
 /* Reads all packages of a nixpkgs from Nix. NULL after printing why it failed. */
 static char *read_packages(const char *nixpkgs) {
-  ui_note("Reading the packages of %s. This takes about half a minute.", nixpkgs);
-  RunResult result = run((char *[]){"nix", "--extra-experimental-features", "nix-command flakes", "search",
-                                    "--json", "--no-write-lock-file", (char *)nixpkgs, "^", NULL});
+  ui_note("Rebuilding the search index: reading the packages of %s. This takes about half a minute.", nixpkgs);
+  Progress progress = progress_start("search index");
+  Part part = {.progress = &progress, .end = SEARCH_SHARE, .total = SEARCH_STEPS};
+  RunResult result = run_watched((char *[]){"nix", "--extra-experimental-features", "nix-command flakes", "search",
+                                            "-v", "--json", "--no-write-lock-file", (char *)nixpkgs, "^", NULL},
+                                 &(Watcher){count_step, &part});
   char *reason = result.status == 0 ? NULL : run_nix_error(&result);
-  cJSON *json = reason ? NULL : cJSON_Parse(result.out);
-  if (!reason && !cJSON_IsObject(json)) reason = str_copy("nix search gave no usable answer");
+  yyjson_doc *json = reason ? NULL : yyjson_read(result.out, strlen(result.out), 0);
+  yyjson_val *packages = yyjson_doc_get_root(json);
+  if (!reason && !yyjson_is_obj(packages)) reason = str_copy("nix search gave no usable answer");
   run_result_free(&result);
   if (reason) {
+    progress_end(&progress);
     ui_error("cannot read the packages of %s: %s", nixpkgs, reason);
     free(reason);
-    cJSON_Delete(json);
+    yyjson_doc_free(json);
     return NULL;
   }
   Buffer rows = {0};
-  const cJSON *item;
-  cJSON_ArrayForEach(item, json) {
+  size_t index, count;
+  yyjson_val *name, *package;
+  yyjson_obj_foreach(packages, index, count, name, package) {
     static const char *const names[] = {"pname", "version", "description"};
     /* "legacyPackages.x86_64-linux.ripgrep" */
-    const char *attribute = strchr(item->string, '.');
+    const char *attribute = strchr(yyjson_get_str(name), '.');
     attribute = attribute ? strchr(attribute + 1, '.') : NULL;
     if (!attribute) continue;
     add_field(&rows, attribute + 1, "\t");
     for (int i = 0; i < 3; i++)
-      add_field(&rows, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, names[i])), i < 2 ? "\t" : "\n");
+      add_field(&rows, yyjson_get_str(yyjson_obj_get(package, names[i])), i < 2 ? "\t" : "\n");
   }
-  cJSON_Delete(json);
+  yyjson_doc_free(json);
 
-  for (size_t i = 0; i < sizeof EXTRA_SETS / sizeof *EXTRA_SETS; i++) {
+  size_t set_count = sizeof EXTRA_SETS / sizeof *EXTRA_SETS;
+  for (size_t i = 0; i < set_count; i++) {
+    progress_set(&progress, SEARCH_SHARE + (1 - SEARCH_SHARE) * (double)i / (double)set_count);
     NixArg args[] = {{"nixpkgs", nixpkgs}, {"set", EXTRA_SETS[i]}};
     char *problem = NULL, *set = run_nix_file("set.nix", args, 2, &problem);
-    if (set) buffer_add(&rows, set, strlen(set));
-    else ui_warn("skipped %s: %s", EXTRA_SETS[i], problem);
+    if (set) {
+      buffer_add(&rows, set, strlen(set));
+    } else {
+      progress_end(&progress);
+      ui_warn("skipped %s: %s", EXTRA_SETS[i], problem);
+    }
     free(set);
     free(problem);
   }
+  progress_end(&progress);
   return buffer_text(&rows);
 }
 
 /* Downloads the published list. NULL after printing why it failed; *published tells
  * whether there is one. */
 static char *download_packages(const Wanted *wanted, bool *published) {
-  ui_note("Downloading the package list of nixpkgs %s.", wanted->revision);
+  ui_note("Rebuilding the search index: downloading the package list of nixpkgs %s.", wanted->revision);
   char *rows = NULL, *problem = NULL;
-  RemoteStatus status = remote_packages(wanted->version, &rows, &problem);
+  Progress progress = progress_start("search index");
+  RemoteStatus status = remote_packages(wanted->version, &rows, &problem, &progress);
+  progress_end(&progress);
   *published = status != REMOTE_NOT_PUBLISHED;
   if (status == REMOTE_FAILED) ui_warn("cannot download the package list: %s", problem);
   free(problem);
@@ -171,13 +214,16 @@ void update_packages(const Config *config, bool forced) {
   bool read_inputs = *config->flake && (forced || !has_key(INPUTS_FILE, key));
   Running inputs = {0};
   if (read_inputs) {
-    ui_note("Reading the packages of %s's flake inputs.", config->flake);
+    ui_note("Rebuilding the search index: reading the packages of %s's flake inputs.", config->flake);
     NixArg args[] = {{"flake", config->flake}};
     inputs = run_nix_file_start("inputs.nix", args, 1);
   }
   update_nixpkgs(config, forced); /* meanwhile */
   if (read_inputs) {
-    char *problem = NULL, *rows = run_nix_file_finish(&inputs, &problem);
+    Progress progress = progress_start("flake inputs");
+    Part part = {.progress = &progress, .end = 1};
+    char *problem = NULL, *rows = run_nix_file_finish(&inputs, &(Watcher){count_step, &part}, &problem);
+    progress_end(&progress);
     if (rows) {
       cache_write(INPUTS_FILE, key, rows);
     } else {
@@ -209,10 +255,13 @@ static char *host_name(void) {
 /* The rows of manual.nix. NULL after printing why it failed. */
 static char *read_manual(const char *flake) {
   if (!*flake) return str_copy("");
-  ui_note("Reading which packages %s chooses by hand.", flake);
   char *host = host_name(), *user = user_name(), *problem = NULL;
   NixArg args[] = {{"flake", flake}, {"host", host}, {"user", user}};
-  char *rows = run_nix_file("manual.nix", args, 3, &problem);
+  Progress progress = progress_start("installed index");
+  Part part = {.progress = &progress, .end = 1};
+  Running running = run_nix_file_start("manual.nix", args, 3);
+  char *rows = run_nix_file_finish(&running, &(Watcher){count_step, &part}, &problem);
+  progress_end(&progress);
   if (!rows) ui_warn("cannot read %s: %s", flake, problem);
   free(problem);
   free(host);
@@ -241,9 +290,10 @@ static void write_installed(const char *key, const Known *known, const Installed
 void update_installed(const Config *config) {
   char *identity = profiles_identity(), *key = str_format("%s\t%s", config->flake, identity);
   if (!has_key(INSTALLED_FILE, key)) {
+    ui_note("Rebuilding the installed index.");
     Known known = known_load(config);
     Installed installed = installed_load(&known);
-    /* The marks stay the same if only the user's own profile has changed. */
+    /* The marks and sources stay the same if only the user's own profile has changed. */
     bool current = known.managed && strcmp(known.managed, installed.managed) == 0;
     char *manual = current || installed.failed ? NULL : read_manual(config->flake);
     if (manual) {

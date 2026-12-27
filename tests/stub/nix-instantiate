@@ -19,4 +19,5 @@ done
 case " ${STUB_FAIL:-} " in *" $name "*) echo "error: $name failed" >&2; exit 1 ;; esac
 file=$TEST_DIR/data/$name.tsv
 [ -f "$file" ] || exit 0
+printf 'trace: nixquery %s\n' 'steps 2' step step >&2
 sed "s|@STORE@|$NIX_STORE_DIR|" "$file"

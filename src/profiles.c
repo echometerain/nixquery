@@ -1,7 +1,9 @@
 #include "profiles.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <yyjson.h>
 
 #include "config.h"
 #include "run.h"
@@ -79,10 +81,10 @@ bool cache_query(const char *option, const StrList *paths, StrList *result) {
   return query("https://cache.nixos.org", option, paths, result);
 }
 
-static Mark find_mark(const Known *known, Origin origin, const char *path, const char *pname) {
+static Mark find_mark(const Known *known, Origin origin, const char *name, const char *pname) {
   if (origin == FROM_USER) return MARK_MANUAL;
   if (origin == FROM_DEFAULT) return MARK_AUTOMATIC;
-  if (list_has_sorted(&known->manual, path) || list_has_sorted(&known->manual, pname)) return MARK_MANUAL;
+  if (list_has_sorted(&known->manual, name) || list_has_sorted(&known->manual, pname)) return MARK_MANUAL;
   return (origin == FROM_HOME_MANAGER ? known->home : known->system) ? MARK_AUTOMATIC : MARK_UNKNOWN;
 }
 
@@ -98,10 +100,58 @@ static bool is_other_output(const Package *package, const StoreName *name) {
   return other;
 }
 
+/* What "nix profile" noted down about the packages in a profile, as sources. */
+static StrList read_manifest(const char *profile) {
+  StrList sources = {0};
+  char *path = str_format("%s/manifest.json", profile);
+  FILE *file = fopen(path, "r");
+  free(path);
+  if (!file) return sources;
+  Buffer buffer = {0};
+  char chunk[4096];
+  for (size_t count; (count = fread(chunk, 1, sizeof chunk, file)) > 0;) buffer_add(&buffer, chunk, count);
+  fclose(file);
+  char *text = buffer_text(&buffer);
+  yyjson_doc *json = yyjson_read(text, strlen(text), 0);
+  free(text);
+  /* An object in newer versions, else an array. */
+  yyjson_val *elements = yyjson_obj_get(yyjson_doc_get_root(json), "elements");
+  yyjson_arr_iter items = yyjson_arr_iter_with(elements);
+  yyjson_obj_iter named = yyjson_obj_iter_with(elements);
+  for (yyjson_val *element; (element = yyjson_is_obj(elements) ? yyjson_obj_iter_get_val(yyjson_obj_iter_next(&named))
+                                                               : yyjson_arr_iter_next(&items));) {
+    const char *url = yyjson_get_str(yyjson_obj_get(element, "originalUrl"));
+    const char *attribute = yyjson_get_str(yyjson_obj_get(element, "attrPath"));
+    if (!url || !attribute) continue;
+    if (strncmp(url, "flake:", strlen("flake:")) == 0) url += strlen("flake:");
+    /* "legacyPackages.x86_64-linux.kdePackages.kate" */
+    const char *name = strncmp(attribute, "legacyPackages.", strlen("legacyPackages.")) == 0 ? attribute : NULL;
+    for (int i = 0; name && i < 2; i++) name = (name = strchr(name, '.')) ? name + 1 : NULL;
+    const char *dot = name ? strrchr(name, '.') : NULL;
+    char *set = dot ? str_format("%.*s", (int)(dot - name), name) : str_copy(name ? "pkgs" : "");
+    yyjson_arr_iter paths = yyjson_arr_iter_with(yyjson_obj_get(element, "storePaths"));
+    for (yyjson_val *path_value; (path_value = yyjson_arr_iter_next(&paths));)
+      if (yyjson_is_str(path_value)) source_add(&sources, yyjson_get_str(path_value), url, set);
+    free(set);
+  }
+  yyjson_doc_free(json);
+  list_sort(&sources);
+  return sources;
+}
+
+static void set_source(Package *package, const char *source) {
+  char *copy = str_copy(source ? source : "\t"), *rest = copy;
+  package->input = str_copy(str_next(&rest, '\t'));
+  package->set = str_copy(rest ? rest : "");
+  free(copy);
+}
+
 /* first: where the packages of the current profile start. */
-static void add_path(Installed *installed, size_t first, const Known *known, Origin origin, const char *path) {
+static void add_path(Installed *installed, size_t first, const Known *known, const StrList *manifest,
+                     Origin origin, const char *path) {
   StoreName name = store_name_parse(path);
-  Mark mark = find_mark(known, origin, path, name.pname);
+  char *full_name = str_format("%s%s%s", name.pname, *name.version ? "-" : "", name.version);
+  Mark mark = find_mark(known, origin, full_name, name.pname);
   Package *package = (Package *)installed_owner(installed, path);
   bool is_known = package != NULL;
   for (size_t i = first; !package && i < installed->count; i++)
@@ -116,9 +166,17 @@ static void add_path(Installed *installed, size_t first, const Known *known, Ori
       .origin = origin,
       .mark = mark,
     };
+    const char *source = source_find(manifest, path);
+    if (!source) source = source_find(&known->sources, path);
+    bool configured = origin == FROM_SYSTEM || origin == FROM_HOME_MANAGER;
+    if (!source && configured) source = source_find(&known->sources, full_name);
+    /* The configuration may have changed since the last rebuild. */
+    if (!source && configured) source = source_find(&known->sources, name.pname);
+    set_source(package, source);
   }
   if (mark == MARK_MANUAL) package->mark = MARK_MANUAL;
   store_name_free(&name);
+  free(full_name);
   if (!is_known) list_add(&package->paths, path);
 }
 
@@ -147,7 +205,7 @@ static void add_managed(Installed *installed, const char *path) {
 }
 
 static bool add_references(Installed *installed, size_t first, const Known *known, Origin origin, const char *profile) {
-  StrList references = {0};
+  StrList references = {0}, manifest = read_manifest(profile);
   bool succeeded = store_query("--references", &(StrList){(char *[]){(char *)profile}, 1}, &references);
   list_sort(&references);
   for (size_t i = 0; succeeded && i < references.count; i++) {
@@ -157,10 +215,11 @@ static bool add_references(Installed *installed, size_t first, const Known *know
       add_managed(installed, path);
       succeeded = add_references(installed, first, known, FROM_HOME_MANAGER, path);
     } else {
-      add_path(installed, first, known, origin, path);
+      add_path(installed, first, known, &manifest, origin, path);
     }
   }
   list_free(&references);
+  list_free(&manifest);
   return succeeded;
 }
 
@@ -199,12 +258,12 @@ char *profiles_identity(void) {
   return identity;
 }
 
-/* Writes "package, origin, mark, pname, version, store path..." rows. */
+/* Writes "package, origin, mark, input, set, size, pname, version, store path..." rows. */
 void installed_rows(const Installed *installed, Buffer *rows) {
   for (size_t i = 0; i < installed->count; i++) {
     const Package *package = &installed->items[i];
-    char *row = str_format("package\t%d\t%d\t%s\t%s", (int)package->origin, (int)package->mark, package->pname,
-                           package->version);
+    char *row = str_format("package\t%d\t%d\t%s\t%s\t%lld\t%s\t%s", (int)package->origin, (int)package->mark,
+                           package->input, package->set, package->size, package->pname, package->version);
     buffer_add(rows, row, strlen(row));
     free(row);
     for (size_t j = 0; j < package->paths.count; j++) {
@@ -216,12 +275,15 @@ void installed_rows(const Installed *installed, Buffer *rows) {
 }
 
 static void add_row(Installed *installed, const char *row) {
-  char *copy = str_copy(row), *rest = copy, *field[4];
-  for (int i = 0; i < 4; i++) field[i] = str_next(&rest, '\t');
+  char *copy = str_copy(row), *rest = copy, *field[7];
+  for (int i = 0; i < 7; i++) field[i] = str_next(&rest, '\t');
   if (rest) {
     Package package = {
-      .pname = str_copy(field[2]),
-      .version = str_copy(field[3]),
+      .input = str_copy(field[2]),
+      .set = str_copy(field[3]),
+      .size = atoll(field[4]),
+      .pname = str_copy(field[5]),
+      .version = str_copy(field[6]),
       .origin = (Origin)(*field[0] - '0'),
       .mark = (Mark)(*field[1] - '0'),
     };
@@ -230,6 +292,18 @@ static void add_row(Installed *installed, const char *row) {
     installed->items[installed->count++] = package;
   }
   free(copy);
+}
+
+static bool read_sizes(Installed *installed) {
+  StrList paths = {0}, sizes = {0};
+  for (size_t i = 0; i < installed->count; i++)
+    for (size_t j = 0; j < installed->items[i].paths.count; j++) list_add(&paths, installed->items[i].paths.items[j]);
+  bool succeeded = store_query("--size", &paths, &sizes) && sizes.count == paths.count; /* in the same order */
+  for (size_t i = 0, next = 0; succeeded && i < installed->count; i++)
+    for (size_t j = 0; j < installed->items[i].paths.count; j++) installed->items[i].size += atoll(sizes.items[next++]);
+  list_free(&paths);
+  list_free(&sizes);
+  return succeeded;
 }
 
 Installed installed_load(const Known *known) {
@@ -246,6 +320,7 @@ Installed installed_load(const Known *known) {
     if (from[i] == FROM_SYSTEM) add_managed(&installed, profile);
     installed.failed = !add_references(&installed, installed.count, known, from[i], profile);
   }
+  if (!installed.failed) installed.failed = !read_sizes(&installed);
   return installed;
 }
 
@@ -253,6 +328,8 @@ void installed_free(Installed *installed) {
   for (size_t i = 0; i < installed->count; i++) {
     Package *package = &installed->items[i];
     free(package->attribute);
+    free(package->input);
+    free(package->set);
     free(package->pname);
     free(package->version);
     list_free(&package->paths);

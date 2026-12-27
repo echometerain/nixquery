@@ -11,7 +11,14 @@ typedef struct {
   char *out, *error;
 } RunResult;
 
+/* Is given each line that a program writes to stderr, as soon as it does. */
+typedef struct {
+  void (*line)(const char *line, void *context);
+  void *context;
+} Watcher;
+
 RunResult run(char *const argv[]); /* argv ends with NULL */
+RunResult run_watched(char *const argv[], const Watcher *watcher);
 void run_result_free(RunResult *result);
 
 /* Why a Nix program failed: the text after its last "error:", or that Nix is missing. */
@@ -31,6 +38,6 @@ typedef struct {
   int out, error; /* pipes to read from */
 } Running;
 Running run_nix_file_start(const char *file, const NixArg *args, size_t count);
-char *run_nix_file_finish(const Running *running, char **error);
+char *run_nix_file_finish(const Running *running, const Watcher *watcher, char **error); /* watcher may be NULL */
 
 #endif

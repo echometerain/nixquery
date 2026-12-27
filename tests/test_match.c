@@ -46,6 +46,22 @@ int main(void) {
   CHECK(rank("fast", "rip", &ripgrep) == NO_MATCH);
   CHECK(rank("rip", "silver", &ripgrep) == DESCRIPTION);
 
+  /* With * or ? a word is for the whole name. */
+  CHECK(rank("RIP*", NULL, &ripgrep) == CONTAINS);
+  CHECK(rank("r?pgrep", NULL, &ripgrep) == CONTAINS);
+  CHECK(rank("grep*", NULL, &ripgrep) == NO_MATCH);
+  CHECK(rank("*silver*", NULL, &ripgrep) == NO_MATCH);
+  CHECK(rank("rip*", "silver", &ripgrep) == DESCRIPTION);
+  CHECK(rank("bench*", NULL, &benchstat) == CONTAINS);
+  CHECK(rank("emacs*", NULL, &benchstat) == NO_MATCH);
+  CHECK(rank("emacspackages.b*t", NULL, &benchstat) == CONTAINS);
+  CHECK(rank("*Packages.ben", NULL, &benchstat) == PREFIX);
+  CHECK(rank("emacs*.", NULL, &benchstat) == PREFIX);
+  CHECK(rank("emacs*.", NULL, &ripgrep) == NO_MATCH);
+  CHECK(rank("python3.*", NULL, &python) == DESCRIPTION);
+  CHECK(rank("zen*#*", NULL, &twilight) == CONTAINS);
+  CHECK(match_similar(&firefox, "firefo?x") == -1);
+
   CHECK(match_distance("ripgrpe", "ripgrep") == 1);
   CHECK(match_distance("", "abc") == 3);
   CHECK(match_distance("ABC", "abc") == 0);
@@ -75,6 +91,9 @@ int main(void) {
   CHECK(!match_pattern("firefox", "[f]*"));
   CHECK(match_pattern("a[b", "*[b"));
   CHECK(match_pattern("a\\b", "a\\*"));
+  CHECK(match_pattern("abcabd", "*ab?"));
+  CHECK(match_pattern("abc", "abc*") && match_pattern("abc", "**") && match_pattern("", "*"));
+  CHECK(!match_pattern("ab", "ab?") && !match_pattern("", "?") && !match_pattern("abcx", "*abc"));
 
   CHECK_STR(entry_own_name(&benchstat), "benchstat");
   CHECK_STR(entry_own_name(&twilight), "twilight");

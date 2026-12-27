@@ -13,7 +13,7 @@ _nixquery() {
         return ;;
       path:--output) words='out bin dev lib man doc info' ;;
       search:--limit) return ;;
-      list:*) words='--manual --deps' ;;
+      list:*) words='--manual --deps --size --set --source' ;;
       search:*) words='--all --limit --update' ;;
       config:*) words='--flake --nixpkgs' ;;
       path:* | deps:* | used-by:*)

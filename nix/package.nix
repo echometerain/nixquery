@@ -5,8 +5,9 @@
   ninja,
   pkg-config,
   brotli,
-  cjson,
   curl,
+  yyjson,
+  commit ? "", # of nixquery itself, if known
 }:
 
 stdenv.mkDerivation {
@@ -17,6 +18,7 @@ stdenv.mkDerivation {
     root = ../.;
     fileset = lib.fileset.unions [
       ../meson.build
+      ../meson.options
       ../src
       ../man
       ../completions
@@ -39,17 +41,17 @@ stdenv.mkDerivation {
 
   buildInputs = [
     brotli
-    cjson
     curl
+    yyjson
   ];
 
   # Warnings stop the build only during development.
-  mesonFlags = [ "-Dwerror=false" ];
+  mesonFlags = [ "-Dwerror=false" (lib.mesonOption "commit" commit) ];
 
   doCheck = true;
 
   meta = {
-    description = "Lists, searches and explains Nix packages, like apt list and apt search";
+    description = "Blazingly fast 🚀 Nix package search";
     homepage = "https://github.com/echometerain/nixquery";
     license = lib.licenses.mit;
     maintainers = [

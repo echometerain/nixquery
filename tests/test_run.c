@@ -2,10 +2,16 @@
 
 #include <stdlib.h>
 
+#include "str.h"
 #include "test.h"
 
 static RunResult shell(const char *script) {
   return run((char *[]){"sh", "-c", (char *)script, NULL});
+}
+
+static void add_line(const char *line, void *context) {
+  buffer_add(context, line, strlen(line));
+  buffer_add(context, "|", 1);
 }
 
 int main(void) {
@@ -17,6 +23,15 @@ int main(void) {
 
   r = shell("head -c 1048576 /dev/zero | tr '\\0' a >&2 & head -c 1048576 /dev/zero | tr '\\0' b; wait");
   CHECK(r.status == 0 && strlen(r.out) == 1048576 && strlen(r.error) == 1048576);
+  run_result_free(&r);
+
+  /* Lines are passed on whole, however they are written. */
+  Buffer lines = {0};
+  r = run_watched((char *[]){"sh", "-c", "printf 'one\\ntw' >&2; sleep 0.1; printf 'o\\n\\nrest' >&2", NULL},
+                  &(Watcher){add_line, &lines});
+  CHECK_STR(lines.text, "one|two||");
+  CHECK_STR(r.error, "one\ntwo\n\nrest");
+  free(lines.text);
   run_result_free(&r);
 
   /* Programs must not wait for the user's input. */

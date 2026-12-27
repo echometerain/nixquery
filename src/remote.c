@@ -1,12 +1,12 @@
 #include "remote.h"
 
 #include <brotli/decode.h>
-#include <cjson/cJSON.h>
 #include <ctype.h>
 #include <curl/curl.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <yyjson.h>
 
 #include "str.h"
 
@@ -28,7 +28,17 @@ static size_t receive(char *data, size_t size, size_t count, void *context) {
   return size * count;
 }
 
-static RemoteStatus download(const char *url, Buffer *body, char **problem) {
+/* The part of the progress bar for downloading. Reading the list takes longer. */
+#define DOWNLOAD_SHARE 0.4
+
+static int show_download(void *context, curl_off_t total, curl_off_t done, curl_off_t up_total, curl_off_t up) {
+  (void)up_total, (void)up;
+  if (total > 0) progress_set(context, DOWNLOAD_SHARE * (double)done / (double)total);
+  return 0;
+}
+
+/* progress may be NULL. */
+static RemoteStatus download(const char *url, Buffer *body, char **problem, Progress *progress) {
   char message[CURL_ERROR_SIZE] = "";
   CURL *curl = curl_easy_init();
   if (!curl) {
@@ -45,6 +55,11 @@ static RemoteStatus download(const char *url, Buffer *body, char **problem) {
   curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, message);
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, body);
+  if (progress) {
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, show_download);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, progress);
+  }
   CURLcode code = curl_easy_perform(curl);
   long response = 0;
   curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response);
@@ -85,7 +100,7 @@ static RemoteStatus find_release(const char *listing_url, const char *version, c
     char *place = str_format(places[i], series, series); /* some use only the first */
     char *url = str_format("%s%s", listing_url, place);
     Buffer listing = {0};
-    status = download(url, &listing, problem);
+    status = download(url, &listing, problem, NULL);
     char *text = buffer_text(&listing);
     if (status == REMOTE_OK) *folder = find_in_listing(text, remote_revision(version));
     free(text);
@@ -112,8 +127,8 @@ typedef struct {
   Buffer rows;
 } Reader;
 
-static void add_field(Buffer *rows, const cJSON *object, const char *name, const char *end) {
-  const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
+static void add_field(Buffer *rows, yyjson_val *object, const char *name, const char *end) {
+  const char *text = yyjson_get_str(yyjson_obj_get(object, name));
   size_t start = rows->length;
   if (text) buffer_add(rows, text, strlen(text));
   for (size_t i = start; i < rows->length; i++)
@@ -128,31 +143,49 @@ static bool add_package(Reader *reader) {
   if (*text == '"' && text > reader->package.text) text--;
   if (*text != ',' && *text != ' ' && *text != '\n') return false;
   *text = '{';
-  cJSON *json = cJSON_Parse(text);
-  const cJSON *package = json ? json->child : NULL;
+  yyjson_doc *json = yyjson_read(text, reader->package.length - (size_t)(text - reader->package.text), 0);
+  yyjson_obj_iter items = yyjson_obj_iter_with(yyjson_doc_get_root(json));
+  yyjson_val *attribute = yyjson_obj_iter_next(&items), *package = yyjson_obj_iter_get_val(attribute);
   if (package) {
-    buffer_add(&reader->rows, package->string, strlen(package->string));
+    buffer_add(&reader->rows, yyjson_get_str(attribute), strlen(yyjson_get_str(attribute)));
     buffer_add(&reader->rows, "\t", 1);
     add_field(&reader->rows, package, "pname", "\t");
     add_field(&reader->rows, package, "version", "\t");
-    add_field(&reader->rows, cJSON_GetObjectItemCaseSensitive(package, "meta"), "description", "\n");
+    add_field(&reader->rows, yyjson_obj_get(package, "meta"), "description", "\n");
   }
-  cJSON_Delete(json);
+  yyjson_doc_free(json);
   reader->package.length = 0;
   return package != NULL;
+}
+
+/* Goes to the end of the string that data[start] is in. Returns the position of its closing
+ * quote, or length if it goes on in the next chunk. */
+static size_t skip_string(Reader *reader, const char *data, size_t start, size_t length) {
+  while (start < length) {
+    const char *quote = memchr(data + start, '"', length - start);
+    size_t end = quote ? (size_t)(quote - data) : length, first = end;
+    while (first > start && data[first - 1] == '\\') first--;
+    /* An odd number of backslashes escapes what follows. One may be from the last chunk. */
+    bool escaped = (end - first) % 2 != (first == start && reader->escaped);
+    reader->escaped = !quote && escaped;
+    if (quote && !escaped) {
+      reader->in_string = false;
+      return end;
+    }
+    start = end + 1;
+  }
+  return length;
 }
 
 static bool read_json(Reader *reader, const char *data, size_t length) {
   enum { IN_PACKAGES = 2 };
   size_t start = 0; /* of what is not yet in reader->package */
   for (size_t i = 0; i < length; i++) {
-    char c = data[i];
     if (reader->in_string) {
-      if (reader->escaped) reader->escaped = false;
-      else if (c == '\\') reader->escaped = true;
-      else if (c == '"') reader->in_string = false;
+      i = skip_string(reader, data, i, length);
       continue;
     }
+    char c = data[i];
     if (c == '"') reader->in_string = true;
     if (c == '{' && ++reader->depth == IN_PACKAGES) {
       buffer_add(&reader->package, " ", 1);
@@ -169,7 +202,7 @@ static bool read_json(Reader *reader, const char *data, size_t length) {
 }
 
 /* Unpacks and reads the list. NULL if it is damaged. */
-static char *read_list(const Buffer *packed) {
+static char *read_list(const Buffer *packed, Progress *progress) {
   BrotliDecoderState *decoder = BrotliDecoderCreateInstance(NULL, NULL, NULL);
   /* The file is packed with a larger window than the default allows. */
   BrotliDecoderSetParameter(decoder, BROTLI_DECODER_PARAM_LARGE_WINDOW, 1);
@@ -184,6 +217,7 @@ static char *read_list(const Buffer *packed) {
     size_t output_left = CHUNK_SIZE;
     result = BrotliDecoderDecompressStream(decoder, &input_left, &input, &output_left, &output, NULL);
     valid = read_json(&reader, (const char *)chunk, CHUNK_SIZE - output_left);
+    progress_set(progress, 1 - (1 - DOWNLOAD_SHARE) * (double)input_left / (double)packed->length);
   }
   BrotliDecoderDestroyInstance(decoder);
   free(chunk);
@@ -195,7 +229,7 @@ static char *read_list(const Buffer *packed) {
   return NULL;
 }
 
-RemoteStatus remote_packages(const char *version, char **rows, char **problem) {
+RemoteStatus remote_packages(const char *version, char **rows, char **problem, Progress *progress) {
   /* For tests: a folder with the same files, as a file:// address. */
   const char *replacement = getenv("NIXQUERY_RELEASES");
   char *listing = replacement ? str_format("%s/listing/", replacement) : str_copy(LISTING);
@@ -205,8 +239,8 @@ RemoteStatus remote_packages(const char *version, char **rows, char **problem) {
   if (status == REMOTE_OK) {
     char *url = str_format("%s%spackages.json.br", files, folder);
     Buffer packed = {0};
-    status = download(url, &packed, problem);
-    if (status == REMOTE_OK && !(*rows = read_list(&packed))) {
+    status = download(url, &packed, problem, progress);
+    if (status == REMOTE_OK && !(*rows = read_list(&packed, progress))) {
       *problem = str_format("%s is damaged", url);
       status = REMOTE_FAILED;
     }

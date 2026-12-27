@@ -8,7 +8,8 @@
 
 /* What the file of installed packages says about installed packages. All empty if it says nothing. */
 typedef struct {
-  StrList manual; /* sorted store paths and pnames of packages chosen by hand */
+  StrList manual; /* sorted names, with and without version, of packages chosen by hand */
+  StrList sources; /* sorted; see source_find */
   bool system, home; /* whether those parts of the configuration could be read */
   char *managed;   /* what they belong to: see Installed; NULL if unknown */
   StrList packages; /* the installed packages, as written by installed_rows... */
@@ -17,6 +18,10 @@ typedef struct {
 
 Known known_read(char *rows); /* cuts up rows, which may be NULL */
 Known known_load(const Config *config);
+/* Where a package comes from, as "input<TAB>set", or NULL. The key is a store path or
+ * a name with or without version, and each source is "key<TAB>input<TAB>set". */
+const char *source_find(const StrList *sources, const char *key);
+void source_add(StrList *sources, const char *key, const char *input, const char *set);
 void known_free(Known *known);
 
 #endif

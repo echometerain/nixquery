@@ -1,4 +1,8 @@
-manual	@STORE@/00000000000000000000000000000012-ripgrep-15.2.0	ripgrep
-manual	@STORE@/00000000000000000000000000000043-curl-8.18.0	curl
+manual	ripgrep-15.2.0	ripgrep
+manual	curl-8.18.0	curl
 known	system
 known	home
+from	ripgrep-15.2.0	ripgrep	nixpkgs	pkgs
+from	curl-8.18.0	curl	nixpkgs	pkgs
+from	gnome-calculator-49.1	gnome-calculator	tools	
+from	htop-3.4.1	htop	nixpkgs	kdePackages

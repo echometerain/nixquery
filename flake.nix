@@ -7,9 +7,11 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       eachSystem = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # For uncommitted changes, the hash of the source.
+      commit = self.rev or "dirty-${builtins.replaceStrings [ "/" "+" "=" ] [ "_" "-" "" ] self.narHash}";
     in {
       packages = eachSystem (pkgs: {
-        default = pkgs.callPackage ./nix/package.nix { };
+        default = pkgs.callPackage ./nix/package.nix { inherit commit; };
       });
 
       checks = eachSystem (pkgs: {
@@ -23,7 +25,7 @@
       homeModules.default = import ./nix/module-home.nix self;
 
       overlays.default = final: _: {
-        nixquery = final.callPackage ./nix/package.nix { };
+        nixquery = final.callPackage ./nix/package.nix { inherit commit; };
       };
 
       devShells = eachSystem (pkgs: {

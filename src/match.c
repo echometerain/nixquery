@@ -1,7 +1,6 @@
 #include "match.h"
 
 #include <ctype.h>
-#include <fnmatch.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,7 +33,34 @@ bool attr_is_better(const char *a, const char *b) {
   return a_length != b_length ? a_length < b_length : strcmp(a, b) < 0;
 }
 
+static bool has_wildcard(const char *word) {
+  return strpbrk(word, "*?") != NULL;
+}
+
+/* Whether all of text matches a pattern with * and ?, ignoring case. */
+static bool glob(const char *text, size_t text_length, const char *pattern, size_t pattern_length) {
+  size_t t = 0, p = 0, star = pattern_length, star_t = 0; /* the last *, and where what follows it was tried */
+  while (t < text_length) {
+    if (p < pattern_length && pattern[p] == '*') {
+      star = p++;
+      star_t = t;
+    } else if (p < pattern_length &&
+               (pattern[p] == '?' || tolower((unsigned char)pattern[p]) == tolower((unsigned char)text[t]))) {
+      p++;
+      t++;
+    } else if (star < pattern_length) {
+      p = star + 1;
+      t = ++star_t;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern_length && pattern[p] == '*') p++;
+  return p == pattern_length;
+}
+
 static Rank rank_name(const char *name, const char *word) {
+  if (has_wildcard(word)) return match_pattern(name, word) ? CONTAINS : NO_MATCH;
   if (str_starts(name, word)) return name[strlen(word)] == '\0' ? EXACT : PREFIX;
   return str_contains(name, word) ? CONTAINS : NO_MATCH;
 }
@@ -45,11 +71,10 @@ static Rank better(Rank a, Rank b) {
   return a < b ? a : b;
 }
 
-static bool same_set(const Split *a, const Split *b) {
-  if (a->separator != b->separator || a->set_length != b->set_length) return false;
-  for (size_t i = 0; i < a->set_length; i++)
-    if (tolower((unsigned char)a->text[i]) != tolower((unsigned char)b->text[i])) return false;
-  return true;
+/* The wanted set may have wildcards too: "python3*Packages.requests". */
+static bool same_set(const Split *attr, const Split *wanted) {
+  return attr->separator == wanted->separator &&
+         glob(attr->text, attr->set_length, wanted->text, wanted->set_length);
 }
 
 static Rank match_word(const Entry *entry, const char *word) {
@@ -60,7 +85,8 @@ static Rank match_word(const Entry *entry, const char *word) {
   if (attr.separator == '.') return rank;
   /* Inside a set pname is not a name: perlPackages puts "perl5" in all of them. */
   if (attr.separator == '\0') rank = better(rank, rank_name(entry->pname, word));
-  if (rank == NO_MATCH && str_contains(entry->description, word)) rank = DESCRIPTION;
+  /* A pattern is for a whole name, so it is not looked for in descriptions. */
+  if (rank == NO_MATCH && !has_wildcard(word) && str_contains(entry->description, word)) rank = DESCRIPTION;
   /* A word such as "python3.14" that names no set comes last. */
   return rank != NO_MATCH && wanted.separator ? DESCRIPTION : rank;
 }
@@ -117,6 +143,7 @@ static int edits(const char *word, size_t word_length, const char *name, size_t 
 }
 
 int match_similar(const Entry *entry, const char *word) {
+  if (has_wildcard(word)) return -1;
   Split attr = split(entry->attr), wanted = split(word);
   size_t length = strlen(wanted.name);
   if (wanted.separator) {
@@ -133,19 +160,5 @@ int match_similar(const Entry *entry, const char *word) {
 }
 
 bool match_pattern(const char *name, const char *pattern) {
-  if (!strpbrk(pattern, "*?")) return str_contains(name, pattern);
-  char *lower_name = str_copy(name);
-  for (char *c = lower_name; *c; c++) *c = (char)tolower((unsigned char)*c);
-  /* Only * and ? are special: escape what else fnmatch would interpret. */
-  char *glob = mem_resize(NULL, 2 * strlen(pattern) + 1, 1);
-  char *out = glob;
-  for (const char *c = pattern; *c; c++) {
-    if (strchr("[]\\", *c)) *out++ = '\\';
-    *out++ = (char)tolower((unsigned char)*c);
-  }
-  *out = '\0';
-  bool matches = fnmatch(glob, lower_name, 0) == 0;
-  free(glob);
-  free(lower_name);
-  return matches;
+  return has_wildcard(pattern) ? glob(name, strlen(name), pattern, strlen(pattern)) : str_contains(name, pattern);
 }

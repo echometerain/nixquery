@@ -64,6 +64,9 @@ static Installed load_matched(const App *app) {
 typedef struct {
   char *name, *version;
   const char *mark; /* one of row_marks */
+  /* Only for list: */
+  long long size;
+  const char *set, *source; /* NULL if unknown; they belong to the installed packages */
 } Row;
 
 typedef struct {
@@ -71,12 +74,15 @@ typedef struct {
   size_t count;
 } Rows;
 
+#define DEPENDENCY "dependency"
 /* When rows are merged, the first of these is kept. */
-static const char *const row_marks[] = {"manual", "automatic", "", "dependency"};
+static const char *const row_marks[] = {"manual", "automatic", "", DEPENDENCY};
 
-static void rows_add(Rows *rows, const char *name, const char *version, const char *mark) {
+static Row *rows_add(Rows *rows, const char *name, const char *version, const char *mark) {
   if (rows->count % 256 == 0) rows->items = mem_resize(rows->items, rows->count + 256, sizeof *rows->items);
-  rows->items[rows->count++] = (Row){str_copy(name), str_copy(version), mark};
+  Row *row = &rows->items[rows->count++];
+  *row = (Row){.name = str_copy(name), .version = str_copy(version), .mark = mark};
+  return row;
 }
 
 static int mark_order(const char *mark) {
@@ -97,24 +103,42 @@ static int compare_rows(const void *a, const void *b) {
   return order ? order : mark_order(x->mark) - mark_order(y->mark);
 }
 
-/* Prints the rows in order, each name and version once, and frees them. */
-static void rows_print(Rows *rows, const App *app) {
-  Table *table = table_new(3);
-  if (rows->count) qsort(rows->items, rows->count, sizeof *rows->items, compare_rows);
-  for (size_t i = 0; i < rows->count; i++) {
-    const Row *row = &rows->items[i], *last = i ? row - 1 : NULL;
-    if (last && strcmp(row->name, last->name) == 0 && strcmp(row->version, last->version) == 0) continue;
-    /* On a terminal, only what is unusual is marked. */
-    bool hide = app->ui.terminal && strcmp(row->mark, "manual") == 0;
-    table_add(table, (const char *[]){row->name, row->version, hide ? "" : row->mark}, NULL);
-  }
-  table_print(table, &app->ui);
-  for (size_t i = 0; i < rows->count; i++) {
-    free(rows->items[i].name);
-    free(rows->items[i].version);
-  }
+static void row_free(Row *row) {
+  free(row->name);
+  free(row->version);
+}
+
+static void rows_free(Rows *rows) {
+  for (size_t i = 0; i < rows->count; i++) row_free(&rows->items[i]);
   free(rows->items);
   *rows = (Rows){0};
+}
+
+/* Puts the rows in order, with each name and version once. */
+static void rows_merge(Rows *rows) {
+  if (rows->count) qsort(rows->items, rows->count, sizeof *rows->items, compare_rows);
+  size_t count = 0;
+  for (size_t i = 0; i < rows->count; i++) {
+    Row *row = &rows->items[i], *last = count ? &rows->items[count - 1] : NULL;
+    if (!last || strcmp(row->name, last->name) != 0 || strcmp(row->version, last->version) != 0) {
+      rows->items[count++] = *row;
+      continue;
+    }
+    /* A package keeps its own size, whatever else of it is also a dependency. */
+    if ((strcmp(row->mark, DEPENDENCY) == 0) == (strcmp(last->mark, DEPENDENCY) == 0)) last->size += row->size;
+    row_free(row);
+  }
+  rows->count = count;
+}
+
+/* Prints the rows in order and frees them. */
+static void rows_print(Rows *rows, const App *app) {
+  rows_merge(rows);
+  Table *table = table_new(3);
+  for (size_t i = 0; i < rows->count; i++)
+    table_add(table, (const char *[]){rows->items[i].name, rows->items[i].version, rows->items[i].mark}, NULL);
+  table_print(table, &app->ui);
+  rows_free(rows);
 }
 
 /* ---- list ---- */
@@ -131,30 +155,116 @@ static void explain_unknown_marks(const App *app) {
 }
 
 static bool add_dependencies(Rows *rows, const Installed *installed, const char *pattern) {
-  StrList closure = {0};
+  StrList closure = {0}, chosen = {0}, sizes = {0};
   bool succeeded = store_query("--requisites", &installed->profiles, &closure);
   for (size_t i = 0; i < closure.count; i++) {
     const char *path = closure.items[i];
     if (is_part_of_profile(installed, path) || installed_owner(installed, path)) continue;
     StoreName name = store_name_parse(path);
-    if (!pattern || match_pattern(name.pname, pattern)) rows_add(rows, name.pname, name.version, "dependency");
+    if (!pattern || match_pattern(name.pname, pattern)) list_add(&chosen, path);
+    store_name_free(&name);
+  }
+  succeeded = succeeded && store_query("--size", &chosen, &sizes);
+  for (size_t i = 0; succeeded && i < chosen.count && i < sizes.count; i++) {
+    StoreName name = store_name_parse(chosen.items[i]);
+    rows_add(rows, name.pname, name.version, DEPENDENCY)->size = atoll(sizes.items[i]);
     store_name_free(&name);
   }
   list_free(&closure);
+  list_free(&chosen);
+  list_free(&sizes);
   return succeeded;
+}
+
+/* A flake input other than nixpkgs, else what installed the package. */
+static const char *source_name(const Package *package) {
+  static const char *const names[] = {
+    [FROM_SYSTEM] = "system", [FROM_HOME_MANAGER] = "home-manager", [FROM_USER] = "profile", [FROM_DEFAULT] = "default"};
+  return *package->input && strcmp(package->input, "nixpkgs") != 0 ? package->input : names[package->origin];
+}
+
+/* How list arranges its rows. */
+typedef struct {
+  bool by_size, by_set, by_source;
+} Arrangement;
+
+typedef struct {
+  Row row;
+  const Arrangement *arrangement;
+} Arranged;
+
+/* Unknown ones come last. */
+static int compare_groups(const char *a, const char *b) {
+  if (!a || !b) return (a == NULL) - (b == NULL);
+  return compare_names(a, b);
+}
+
+static int compare_group(const Arranged *a, const Arranged *b) {
+  int order = a->arrangement->by_source ? compare_groups(a->row.source, b->row.source) : 0;
+  return !order && a->arrangement->by_set ? compare_groups(a->row.set, b->row.set) : order;
+}
+
+static int compare_arranged(const void *a, const void *b) {
+  const Arranged *x = a, *y = b;
+  int order = compare_group(x, y);
+  if (!order && x->arrangement->by_size) order = (x->row.size < y->row.size) - (x->row.size > y->row.size);
+  return order ? order : compare_rows(&x->row, &y->row);
+}
+
+/* Such as "kdePackages: 25 packages, 310.2 MiB", for the group that starts here. */
+static void add_group_heading(Table *table, const Arranged *first, const Arranged *end) {
+  size_t count = 0;
+  long long total = 0;
+  for (const Arranged *item = first; item < end && compare_group(first, item) == 0; item++, count++) total += item->row.size;
+  const char *source = first->row.source ? first->row.source : "unknown source";
+  const char *set = first->row.set ? first->row.set : "unknown set";
+  bool both = first->arrangement->by_source && first->arrangement->by_set;
+  char *size = ui_size(total);
+  char *text = str_format("%s%s%s: %zu package%s, %s", first->arrangement->by_source ? source : "", both ? ", " : "",
+                          first->arrangement->by_set ? set : "", count, count == 1 ? "" : "s", size);
+  table_heading(table, text);
+  free(text);
+  free(size);
+}
+
+static void print_list(Rows *rows, const Arrangement *arrangement, const App *app) {
+  rows_merge(rows);
+  Arranged *items = mem_resize(NULL, rows->count + 1, sizeof *items);
+  for (size_t i = 0; i < rows->count; i++) items[i] = (Arranged){rows->items[i], arrangement};
+  qsort(items, rows->count, sizeof *items, compare_arranged);
+  Table *table = table_new(6);
+  for (size_t i = 0; i < rows->count; i++) {
+    const Row *row = &items[i].row;
+    bool grouped = arrangement->by_set || arrangement->by_source;
+    if (app->ui.terminal && grouped && (i == 0 || compare_group(&items[i - 1], &items[i]) != 0))
+      add_group_heading(table, &items[i], items + rows->count);
+    /* On a terminal, a star marks what was chosen by hand. */
+    const char *mark = row->mark;
+    if (app->ui.terminal && strcmp(mark, "manual") == 0) mark = "*";
+    if (app->ui.terminal && strcmp(mark, "automatic") == 0) mark = "";
+    char *size = app->ui.terminal ? ui_size(row->size) : str_format("%lld", row->size);
+    table_add(table, (const char *[]){row->name, row->version, mark, size, row->set ? row->set : "",
+                                      row->source ? row->source : ""}, NULL);
+    free(size);
+  }
+  table_print(table, &app->ui);
+  free(items);
+  rows_free(rows);
 }
 
 int command_list(const App *app, int argc, char **argv) {
   static const struct option options[] = {
-    {"installed", no_argument, NULL, 'i'},        {"manual", no_argument, NULL, 'm'},
-    {"manual-installed", no_argument, NULL, 'm'}, {"deps", no_argument, NULL, 'd'},
-    {0},
-  };
+    {"manual", no_argument, NULL, 'm'}, {"deps", no_argument, NULL, 'd'}, {"size", no_argument, NULL, 'z'},
+    {"set", no_argument, NULL, 't'},    {"source", no_argument, NULL, 'o'}, {0}};
   bool only_manual = false, dependencies = false;
+  Arrangement arrangement = {0};
   for (int option; (option = next_option(argc, argv, options)) != -1;) {
     if (option == '?') return ERROR;
     if (option == 'm') only_manual = true;
     if (option == 'd') dependencies = true;
+    if (option == 'z') arrangement.by_size = true;
+    if (option == 't') arrangement.by_set = true;
+    if (option == 'o') arrangement.by_source = true;
   }
   if (argc - optind > 1) {
     ui_error("list takes one pattern");
@@ -171,14 +281,17 @@ int command_list(const App *app, int argc, char **argv) {
     if (pattern && !match_pattern(package->pname, pattern)) continue;
     if (package->mark == MARK_UNKNOWN) unknown = true;
     if (only_manual && package->mark != MARK_MANUAL) continue;
-    rows_add(&rows, package->pname, package->version, mark_name(package->mark));
+    Row *row = rows_add(&rows, package->pname, package->version, mark_name(package->mark));
+    row->size = package->size;
+    row->set = *package->set ? package->set : NULL;
+    row->source = source_name(package);
   }
   bool failed = installed.failed;
   if (dependencies && !only_manual && !failed) failed = !add_dependencies(&rows, &installed, pattern);
-  installed_free(&installed);
 
   bool found = rows.count > 0;
-  rows_print(&rows, app);
+  print_list(&rows, &arrangement, app);
+  installed_free(&installed);
   if (failed) return ERROR;
   if (only_manual && unknown) explain_unknown_marks(app);
   else if (!found && pattern) ui_error("no installed package matches \"%s\"", pattern);
@@ -590,6 +703,75 @@ static char *query_info(const App *app, const char *name, int *code) {
   return NULL;
 }
 
+/* Adds each store path under the name it is known by, except own's (may be NULL). */
+static void rows_add_others(Rows *rows, const Installed *installed, const StrList *paths, const StoreName *own) {
+  for (size_t i = 0; i < paths->count; i++) {
+    const char *path = paths->items[i];
+    StoreName name = store_name_parse(path);
+    bool is_own = own && strcmp(name.pname, own->pname) == 0 && strcmp(name.version, own->version) == 0;
+    const Package *package = installed_owner(installed, path);
+    if (package && !is_own) rows_add(rows, package->pname, package->version, "");
+    else if (!is_own && !is_part_of_profile(installed, path)) rows_add(rows, name.pname, name.version, "dependency");
+    store_name_free(&name);
+  }
+}
+
+/* The pname of the installed package, else what the package list says, else the name itself. */
+static char *wanted_pname(const App *app, const Package *package, const char *name) {
+  if (package) return str_copy(package->pname);
+  PackageList packages = packages_load(&app->config);
+  char *pname = NULL;
+  for (size_t i = 0; !pname && i < packages.count; i++)
+    if (strcmp(packages.items[i].attr, name) == 0) pname = str_copy(packages.items[i].pname);
+  packages_free(&packages);
+  return pname ? pname : str_copy(name);
+}
+
+/* Adds the packages in the active profiles, and their dependencies, that need this one.
+ * version may be NULL: any. *is_there tells whether it is there at all. */
+static bool find_users(const Installed *installed, const char *pname, const char *version, Rows *rows, bool *is_there) {
+  StrList closure = {0}, targets = {0}, referrers = {0}, users = {0};
+  bool succeeded = store_query("--requisites", &installed->profiles, &closure);
+  list_sort(&closure);
+  /* Every output counts, also those that are only a dependency. */
+  for (size_t i = 0; i < closure.count; i++) {
+    StoreName found = store_name_parse(closure.items[i]);
+    if (strcmp(found.pname, pname) == 0 && (!version || strcmp(found.version, version) == 0))
+      list_add(&targets, closure.items[i]);
+    store_name_free(&found);
+  }
+  succeeded = succeeded && store_query("--referrers", &targets, &referrers);
+  for (size_t i = 0; i < referrers.count; i++)
+    if (list_has_sorted(&closure, referrers.items[i]) && !list_has_sorted(&targets, referrers.items[i]))
+      list_add(&users, referrers.items[i]);
+  rows_add_others(rows, installed, &users, NULL);
+  *is_there = targets.count > 0;
+  list_free(&users);
+  list_free(&referrers);
+  list_free(&targets);
+  list_free(&closure);
+  return succeeded;
+}
+
+/* Adds the names of the files in a folder of the package, without hidden ones such as
+ * .firefox-wrapped. suffix may be NULL. */
+static StrList files_in(const Package *package, const char *folder, const char *suffix) {
+  StrList files = {0};
+  for (size_t i = 0; i < package->paths.count; i++) {
+    char *path = str_format("%s/%s", package->paths.items[i], folder);
+    DIR *entries = opendir(path);
+    for (struct dirent *entry; entries && (entry = readdir(entries));) {
+      const char *end = strrchr(entry->d_name, '.');
+      bool wanted = *entry->d_name != '.' && (!suffix || (end && strcmp(end, suffix) == 0));
+      if (wanted && !list_has(&files, entry->d_name)) list_add(&files, entry->d_name);
+    }
+    if (entries) closedir(entries);
+    free(path);
+  }
+  list_sort(&files);
+  return files;
+}
+
 /* The installed package with one of these store paths, else the one with this name. */
 static const Package *find_exact(const Installed *installed, const StrList *paths, const char *name) {
   for (size_t i = 0; i < paths->count; i++) {
@@ -602,6 +784,121 @@ static const Package *find_exact(const Installed *installed, const StrList *path
 
 static void add_field(Table *table, const char *name, const char *value) {
   table_add(table, (const char *[]){name, value}, NULL);
+}
+
+/* Adds a field with several values. When piped, each has a row; on a terminal they are
+ * joined, and if there are more than limit (0: no limit) the last says which command
+ * shows them all. */
+static void add_values(Table *table, const App *app, const char *field, const StrList *values, size_t limit,
+                       const char *command) {
+  if (!app->ui.terminal) {
+    for (size_t i = 0; i < values->count; i++) add_field(table, field, values->items[i]);
+    return;
+  }
+  enum { LABEL_WIDTH = 23, LEAST_WIDTH = 30 };
+  size_t width = (size_t)(app->ui.width > LABEL_WIDTH + LEAST_WIDTH ? app->ui.width - LABEL_WIDTH : LEAST_WIDTH);
+  size_t count = limit && values->count > limit ? limit : values->count;
+  char *line = str_copy("");
+  for (size_t i = 0; i < count; i++) {
+    const char *comma = i + 1 < values->count ? "," : "";
+    if (*line && strlen(line) + 1 + strlen(values->items[i]) + strlen(comma) > width) {
+      add_field(table, field, line);
+      field = "";
+      *line = '\0';
+    }
+    char *longer = str_format("%s%s%s%s", line, *line ? " " : "", values->items[i], comma);
+    free(line);
+    line = longer;
+  }
+  if (*line) add_field(table, field, line);
+  free(line);
+  if (count == values->count) return;
+  char *more = str_format("%zu more; see: %s", values->count - count, command);
+  add_field(table, "", more);
+  free(more);
+}
+
+/* Adds rows as "name version" values, and frees them. */
+static void add_row_values(Table *table, const App *app, const char *field, Rows *rows, const char *command,
+                           const char *name) {
+  enum { MOST_ON_TERMINAL = 20 };
+  rows_merge(rows);
+  StrList values = {0};
+  for (size_t i = 0; i < rows->count; i++) {
+    const Row *row = &rows->items[i];
+    char *value = str_format("%s%s%s", row->name, *row->version ? " " : "", row->version);
+    list_add(&values, value);
+    free(value);
+  }
+  char *full_command = str_format("n$ %s %s", command, name);
+  add_values(table, app, field, &values, MOST_ON_TERMINAL, full_command);
+  free(full_command);
+  list_free(&values);
+  rows_free(rows);
+}
+
+/* Adds the package's files in a folder; those that another package's copy hides are apart. */
+static void add_files(Table *table, const App *app, const Installed *installed, const Package *package,
+                      const char *folder, const char *suffix, const char *field, StrList *users) {
+  StrList profiles = profiles_by_use(installed), files = files_in(package, folder, suffix);
+  StrList used = {0}, hidden = {0};
+  for (size_t i = 0; i < files.count; i++) {
+    char *file = str_format("%s/%s", folder, files.items[i]);
+    const Package *provider = NULL;
+    for (size_t j = 0; j < profiles.count && !provider; j++)
+      provider = follow_to_package(installed, profiles.items[j], file);
+    list_add(provider && provider != package ? &hidden : &used, files.items[i]);
+    if (provider && !list_has(users, provider->paths.items[0])) list_add(users, provider->paths.items[0]);
+    free(file);
+  }
+  char *hidden_field = str_format("hidden %s", field);
+  add_values(table, app, field, &used, 0, NULL);
+  add_values(table, app, hidden_field, &hidden, 0, NULL);
+  free(hidden_field);
+  list_free(&hidden);
+  list_free(&used);
+  list_free(&files);
+  list_free(&profiles);
+}
+
+static void add_size(Table *table, const App *app, const char *field, long long bytes) {
+  char *size = app->ui.terminal ? ui_size(bytes) : str_format("%lld", bytes);
+  add_field(table, field, size);
+  free(size);
+}
+
+/* What only an installed package has: files, other versions, store paths and dependencies. */
+static bool add_installed_fields(Table *table, const App *app, const Installed *installed, const Package *package,
+                                 const char *name) {
+  StrList providers = {0}; /* of its files: this package, or those that hide it */
+  add_files(table, app, installed, package, "bin", NULL, "binary", &providers);
+  add_files(table, app, installed, package, DESKTOP_FOLDER, DESKTOP_SUFFIX, "desktop entry", &providers);
+  for (size_t i = 0; i < installed->count; i++) {
+    const Package *other = &installed->items[i];
+    if (other == package || strcmp(other->pname, package->pname) != 0) continue;
+    add_field(table, list_has(&providers, other->paths.items[0]) ? "version in use" : "hidden version", other->version);
+  }
+  list_free(&providers);
+
+  for (size_t i = 0; i < package->paths.count; i++) add_field(table, "path", package->paths.items[i]);
+  add_size(table, app, "size", package->size);
+  StrList closure = {0}, sizes = {0}, needed = {0};
+  bool succeeded = store_query("--requisites", &package->paths, &closure) && store_query("--size", &closure, &sizes) &&
+                   store_query("--references", &package->paths, &needed);
+  if (succeeded) {
+    long long total = 0;
+    for (size_t i = 0; i < sizes.count; i++) total += atoll(sizes.items[i]);
+    add_size(table, app, "with dependencies", total);
+    StoreName own = store_name_parse(package->paths.items[0]);
+    Rows rows = {0};
+    rows_add_others(&rows, installed, &needed, &own);
+    add_row_values(table, app, "dependency", &rows, "deps", name);
+    store_name_free(&own);
+  }
+  list_free(&closure);
+  list_free(&sizes);
+  list_free(&needed);
+  return succeeded;
 }
 
 int command_info(const App *app, int argc, char **argv) {
@@ -634,24 +931,20 @@ int command_info(const App *app, int argc, char **argv) {
     add_field(table, "installed", !package ? "no" : mark == MARK_MANUAL ? "yes, by hand"
                                   : mark == MARK_AUTOMATIC ? "yes, automatic" : "yes");
   if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
+  if (package && !add_installed_fields(table, app, &installed, package, name)) code = ERROR;
+  if (!installed.failed) {
+    Rows users = {0};
+    bool is_there = false;
+    char *pname = wanted_pname(app, package, name);
+    if (!find_users(&installed, pname, package ? package->version : NULL, &users, &is_there)) code = ERROR;
+    add_row_values(table, app, "dependent", &users, "used-by", name);
+    free(pname);
+  }
   table_print(table, &app->ui);
   installed_free(&installed);
   list_free(&paths);
   free(rows);
   return code;
-}
-
-/* Adds each store path under the name it is known by, except own's (may be NULL). */
-static void rows_add_others(Rows *rows, const Installed *installed, const StrList *paths, const StoreName *own) {
-  for (size_t i = 0; i < paths->count; i++) {
-    const char *path = paths->items[i];
-    StoreName name = store_name_parse(path);
-    bool is_own = own && strcmp(name.pname, own->pname) == 0 && strcmp(name.version, own->version) == 0;
-    const Package *package = installed_owner(installed, path);
-    if (package && !is_own) rows_add(rows, package->pname, package->version, "");
-    else if (!is_own && !is_part_of_profile(installed, path)) rows_add(rows, name.pname, name.version, "dependency");
-    store_name_free(&name);
-  }
 }
 
 /* The store paths of a package that is not installed, from info.nix. */
@@ -699,49 +992,20 @@ int command_deps(const App *app, int argc, char **argv) {
   return code;
 }
 
-/* The pname of the installed package, else what the package list says, else the name itself. */
-static char *wanted_pname(const App *app, const Package *package, const char *name) {
-  if (package) return str_copy(package->pname);
-  PackageList packages = packages_load(&app->config);
-  char *pname = NULL;
-  for (size_t i = 0; !pname && i < packages.count; i++)
-    if (strcmp(packages.items[i].attr, name) == 0) pname = str_copy(packages.items[i].pname);
-  packages_free(&packages);
-  return pname ? pname : str_copy(name);
-}
-
 int command_used_by(const App *app, int argc, char **argv) {
   const char *name = only_argument(argc, argv, "package");
   if (!name) return ERROR;
   Installed installed = load_matched(app);
   const Package *package = installed_find(&installed, name, NULL);
   char *pname = wanted_pname(app, package, name);
-  StrList closure = {0}, targets = {0}, referrers = {0}, users = {0};
-  bool succeeded = !installed.failed && store_query("--requisites", &installed.profiles, &closure);
-  list_sort(&closure);
-
-  /* Every output counts, also those that are only a dependency. */
-  for (size_t i = 0; i < closure.count; i++) {
-    StoreName found = store_name_parse(closure.items[i]);
-    if (strcmp(found.pname, pname) == 0 && (!package || strcmp(found.version, package->version) == 0))
-      list_add(&targets, closure.items[i]);
-    store_name_free(&found);
-  }
-  succeeded = succeeded && store_query("--referrers", &targets, &referrers);
-  for (size_t i = 0; i < referrers.count; i++)
-    if (list_has_sorted(&closure, referrers.items[i]) && !list_has_sorted(&targets, referrers.items[i]))
-      list_add(&users, referrers.items[i]);
   Rows rows = {0};
-  rows_add_others(&rows, &installed, &users, NULL);
+  bool is_there = false;
+  bool succeeded = !installed.failed && find_users(&installed, pname, package ? package->version : NULL, &rows, &is_there);
 
   int code = !succeeded ? ERROR : rows.count ? FOUND : NOTHING;
-  if (code == NOTHING && targets.count) ui_error("no installed package needs %s", name);
+  if (code == NOTHING && is_there) ui_error("no installed package needs %s", name);
   else if (code == NOTHING) ui_error("nothing installed contains \"%s\"", name);
   rows_print(&rows, app);
-  list_free(&users);
-  list_free(&referrers);
-  list_free(&targets);
-  list_free(&closure);
   free(pname);
   installed_free(&installed);
   return code;

@@ -8,4 +8,8 @@ rec {
   row = fields: builtins.concatStringsSep "\t" (map (f: oneLine (toString f)) fields) + "\n";
   plain = builtins.unsafeDiscardStringContext;
   outputPaths = p: try [ ] (map (o: plain p.${o}.outPath) (p.outputs or [ "out" ]));
+
+  # For the progress bar: how many steps there are, and that the one making this string is done.
+  steps = count: builtins.trace "nixquery steps ${toString count}";
+  step = string: builtins.seq string (builtins.trace "nixquery step" string);
 }

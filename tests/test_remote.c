@@ -33,7 +33,7 @@ static void publish(const char *json, size_t cut) {
 
 static void check(RemoteStatus expected, const char *version, const char *expected_rows) {
   char *rows = NULL, *problem = NULL;
-  CHECK(remote_packages(version, &rows, &problem) == expected);
+  CHECK(remote_packages(version, &rows, &problem, &(Progress){0}) == expected);
   if (expected == REMOTE_OK && expected_rows) CHECK_STR(rows, expected_rows);
   CHECK((rows != NULL) == (expected == REMOTE_OK));
   CHECK((problem != NULL) == (expected != REMOTE_OK));

@@ -16,10 +16,10 @@ changes a profile or configuration.
 It writes only its own cache and settings.
 .SH COMMANDS
 .TP
-.BR "n$ list" " [" \-\-manual "] [" \-\-deps "] [\fIPATTERN\fR]"
+.BR "n$ list" " [" \-\-manual "] [" \-\-deps "] [" \-\-size "] [" \-\-set "] [" \-\-source "] [\fIPATTERN\fR]"
 List the installed packages.
-Those not chosen by hand are marked
-.BR automatic .
+Those chosen by hand are marked
+.BR * .
 .I PATTERN
 is a part of the name, or a glob if it contains
 .BR * " or " ? .
@@ -30,8 +30,28 @@ Case is ignored.
 Only packages chosen by hand.
 .TP
 .B \-\-deps
-Also the packages that these need.
+Also the packages that these need. Has no effect with
+.BR \-\-manual .
+.TP
+.B \-\-size
+Largest first.
+.TP
+.B \-\-set
+Group by package set, such as
+.BR kdePackages ;
+.B pkgs
+is the top level.
+.TP
+.B \-\-source
+Group by source: a flake input other than nixpkgs, else
+.BR system ", " home\-manager ", " profile
+(nix profile or nix\-env) or
+.BR default .
 .RE
+.IP
+.BR \-\-size ", " \-\-set " and " \-\-source
+can be combined.
+The size is that of the package itself, without what it needs.
 .IP
 After a rebuild, reading which packages were chosen by hand takes a few seconds, once.
 The NixOS and Home Manager modules do this in the background.
@@ -51,6 +71,13 @@ Packages of a flake input are written
 and
 .IB INPUT #
 lists all of them.
+In a word,
+.B *
+stands for any text and
+.B ?
+for one character.
+Such a word must match the whole name, and is not looked for in descriptions.
+Quote it, so that the shell does not replace it.
 If nothing matches, similar names are shown.
 .RS
 .TP
@@ -76,6 +103,12 @@ which takes about half a minute; each search then says how old the list is.
 .TP
 .BI "n$ info" " PACKAGE"
 Show a package's details, and whether it is installed.
+For an installed package, also its binaries, desktop entries, other installed versions, store
+paths, size and dependencies.
+A file or version is
+.B hidden
+if that of another package is used instead.
+What depends on it is shown in any case.
 .TP
 .BI "n$ has" " NAME"
 Find the installed package that provides a command or desktop entry.
@@ -130,28 +163,15 @@ Show a short description of every command.
 .TP
 .B n$ \-\-version
 Show the version.
-.SS Names from apt
-These also work:
-.BR show " for " info ,
-.BR provides " for " has ,
-.BR depends " for " deps ,
-.BR rdepends " for " used\-by ,
-.B list \-\-installed
-for
-.BR list ,
-and
-.B list \-\-manual\-installed
-for
-.BR "list \-\-manual" .
 .SH OUTPUT
 On a terminal, results are aligned, coloured and cut to its width.
 Otherwise each result is one line of fields separated by tabs, with nothing cut.
 New fields are only ever added at the end.
 .TS
 l l.
-list	name, version, \fBmanual\fR / \fBautomatic\fR / \fBdependency\fR / empty
+list	name, version, \fBmanual\fR / \fBautomatic\fR / \fBdependency\fR / empty, bytes, set, source
 search	name, version, \fBinstalled\fR / empty, description
-info	field, value
+info	field, value; a field with several values has a row for each
 has	name, version, file, \fBhidden\fR / empty
 deps, used\-by	name, version, \fBdependency\fR / empty
 path	store path

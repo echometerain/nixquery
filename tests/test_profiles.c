@@ -90,11 +90,9 @@ static void test_nothing_known(void) {
 static void test_known(void) {
   use_profiles("system", "missing", "user", "missing", "missing");
   Known known = {.system = true};
-  char *path = store(HASH "12-ripgrep-15.2.0");
-  list_add(&known.manual, path);
+  list_add(&known.manual, "ripgrep-15.2.0");
   list_add(&known.manual, "curl");
   list_sort(&known.manual);
-  free(path);
 
   Installed all = installed_load(&known);
   const Package *rg = find(&all, "ripgrep", "15.2.0"), *curl = find(&all, "curl", "8.17.0");
@@ -143,6 +141,30 @@ static void test_known(void) {
   known_free(&known);
 }
 
+/* What nix profile notes down. */
+static void test_manifest(void) {
+  char *path = store(HASH "05-user-environment/manifest.json");
+  FILE *file = fopen(path, "w");
+  CHECK(file != NULL);
+  fprintf(file, "{\"version\":3,\"elements\":{"
+                "\"a\":{\"attrPath\":\"legacyPackages.x86_64-linux.kdePackages.foo\",\"originalUrl\":\"flake:nixpkgs\","
+                "\"storePaths\":[\"%s/store/" HASH "23-foo-1.0\"]},"
+                "\"b\":{\"attrPath\":\"packages.x86_64-linux.default\",\"originalUrl\":\"github:x/y\","
+                "\"storePaths\":[\"%s/store/" HASH "24-foo-1.0\"]},"
+                "\"c\":{\"storePaths\":[\"/nowhere\"]}}}", base, base);
+  fclose(file);
+  use_profiles("missing", "missing", "default", "missing", "missing");
+  Installed all = installed_load(&(Known){0});
+  CHECK(all.count == 2);
+  CHECK_STR(all.items[0].input, "nixpkgs");
+  CHECK_STR(all.items[0].set, "kdePackages");
+  CHECK_STR(all.items[1].input, "github:x/y");
+  CHECK_STR(all.items[1].set, "");
+  installed_free(&all);
+  unlink(path);
+  free(path);
+}
+
 int main(void) {
   char made[] = "/tmp/nixquery-profiles-XXXXXX";
   CHECK(mkdtemp(made) != NULL);
@@ -159,6 +181,7 @@ int main(void) {
 
   test_nothing_known();
   test_known();
+  test_manifest();
 
   command = str_format("rm -r '%s'", base);
   CHECK(system(command) == 0);

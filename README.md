@@ -4,13 +4,19 @@ Blazingly fast 🚀 Nix package search
 
 | Command | Description |
 |---|---|
-| `n$ list [PATTERN]` | List installed packages |
-| `n$ list --manual` | List only packages chosen by hand |
+| `n$ list [PATTERN]` | List all installed packages |
+| `n$ list --manual` | List manually installed packages |
 | `n$ list --deps` | List installed packages and their dependencies |
+| `n$ list --size` | List the largest packages first |
+| `n$ list --set` | Group installed packages by package set |
+| `n$ list --source` | Group installed packages by where they come from |
 | `n$ search WORD...` | Search all available packages |
 | `n$ search --update` | Update the package list (required for a custom nixpkgs or outside NixOS) |
+
+| Command | Description |
+|---|---|
 | `n$ info PACKAGE` | Show package details |
-| `n$ has NAME` | Find the installed package that provides a command or desktop entry |
+| `n$ has NAME` | Find the installed package that provides a binary or a desktop entry |
 | `n$ deps PACKAGE` | List a package's direct dependencies |
 | `n$ used-by PACKAGE` | List what depends on a package |
 | `n$ path PACKAGE` | Print an installed package's store path |
@@ -47,12 +53,12 @@ emacsPackages.magit-browse-commit   20260412.1414
 40 more; use --all or --limit N
 ```
 
-**List installed packages.** Those not chosen by hand are marked `automatic`:
+**List installed packages.** Those chosen by hand are marked `*`:
 
 ```console
 $ n$ list 'c*'
-cowsay   3.8.4
-cups     2.4.20   automatic
+cowsay   3.8.4    *   51.2 KiB   pkgs   system
+cups     2.4.20       8.9 MiB    pkgs   system
 ```
 
 **Find which package provides a command**, including hidden duplicates:
@@ -67,14 +73,20 @@ procps           4.0.7   bin/uptime   hidden
 
 ```console
 $ n$ info ripgrep
-name          ripgrep
-version       15.2.0
-description   Utility that combines the usability of The Silver Searcher with the raw speed of grep
-homepage      https://github.com/BurntSushi/ripgrep
-licence       Unlicense OR MIT
-command       rg
-from          nixpkgs
-installed     yes, by hand
+name                ripgrep
+version             15.2.0
+description         Utility that combines the usability of The Silver Searcher with the raw speed of grep
+homepage            https://github.com/BurntSushi/ripgrep
+licence             Unlicense OR MIT
+command             rg
+from                nixpkgs
+installed           yes, by hand
+binary              rg
+path                /nix/store/y6aiwsx3n0z6nnbg0bcmg3dz9va2sd5p-ripgrep-15.2.0
+size                6.7 MiB
+with dependencies   55.7 MiB
+dependency          gcc 16.2.0, glibc 2.44-79, pcre2 10.49
+dependent           claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
 ```
 
 **List what depends on a package:**

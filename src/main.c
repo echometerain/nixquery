@@ -6,26 +6,25 @@
 typedef int Function(const App *app, int argc, char **argv);
 
 typedef struct {
-  const char *name, *alias; /* alias: apt's name for it, or NULL */
-  const char *arguments;
+  const char *name, *arguments;
   Function *function;
   const char *help;
 } Command;
 
 static const Command commands[] = {
-  {"list", NULL, "[--manual] [--deps] [PATTERN]", command_list, "List installed packages"},
-  {"search", NULL, "[--all] [--limit N] [--update] WORD...", command_search, "Search all available packages"},
-  {"info", "show", "PACKAGE", command_info, "Show a package's details"},
-  {"has", "provides", "NAME", command_has, "Find what provides a command or desktop entry"},
-  {"deps", "depends", "PACKAGE", command_deps, "Show what a package needs"},
-  {"used-by", "rdepends", "PACKAGE", command_used_by, "Show the installed packages that need it"},
-  {"path", NULL, "PACKAGE [--output NAME]", command_path, "Print an installed package's store path"},
-  {"config", NULL, "[--flake FLAKE] [--nixpkgs FLAKE]", command_config, "Show or change settings"},
+  {"list", "[--manual] [--deps] [PATTERN]", command_list, "List installed packages; arrange with --size, --set, --source"},
+  {"search", "[--all] [--limit N] [--update] WORD...", command_search, "Search all available packages"},
+  {"info", "PACKAGE", command_info, "Show package details"},
+  {"has", "NAME", command_has, "Find what provides a command or desktop entry"},
+  {"deps", "PACKAGE", command_deps, "Show what a package needs"},
+  {"used-by", "PACKAGE", command_used_by, "Show the installed packages that need it"},
+  {"path", "PACKAGE [--output NAME]", command_path, "Print an installed package's store path"},
+  {"config", "[--flake FLAKE] [--nixpkgs FLAKE]", command_config, "Show or change settings"},
 };
 enum { COMMAND_COUNT = sizeof commands / sizeof *commands };
 
 static void print_help(FILE *file) {
-  fputs("Lists, searches and explains Nix packages. It never changes them.\n\n", file);
+  fputs("Blazingly fast 🚀 Nix package search\n\n", file);
   for (int i = 0; i < COMMAND_COUNT; i++) {
     const Command *command = &commands[i];
     char usage[80];
@@ -38,8 +37,7 @@ static void print_help(FILE *file) {
 
 static const Command *find_command(const char *name) {
   for (int i = 0; i < COMMAND_COUNT; i++) {
-    const Command *command = &commands[i];
-    if (strcmp(command->name, name) == 0 || (command->alias && strcmp(command->alias, name) == 0)) return command;
+    if (strcmp(commands[i].name, name) == 0) return &commands[i];
   }
   return NULL;
 }

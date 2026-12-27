@@ -8,11 +8,13 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "commit.h"
 #include "config.h"
 #include "str.h"
 #include "ui.h"
 
-#define FORMAT "nixquery 1\t" /* starts the first line; change it when the layout changes */
+/* Starts the first line. The layout may differ between commits. */
+#define MADE_BY "nixquery " NIXQUERY_VERSION " " NIXQUERY_COMMIT "\t"
 
 static char *cache_path(const char *name) {
   char *folder = user_folder("XDG_CACHE_HOME", ".cache");
@@ -21,22 +23,23 @@ static char *cache_path(const char *name) {
   return path;
 }
 
-/* Opens a file and reads its key. NULL if it cannot be used. */
+/* Opens a file and reads its key. NULL if there is none. Deletes one from another nixquery. */
 static FILE *open_cache(const char *name, char **key) {
   char *path = cache_path(name);
   FILE *file = fopen(path, "r");
-  free(path);
   char *line = NULL;
   size_t capacity = 0;
-  if (file && getline(&line, &capacity, file) > 0 && strncmp(line, FORMAT, strlen(FORMAT)) == 0) {
+  if (file && getline(&line, &capacity, file) > 0 && strncmp(line, MADE_BY, strlen(MADE_BY)) == 0) {
     line[strcspn(line, "\n")] = '\0';
-    *key = str_copy(line + strlen(FORMAT));
-    free(line);
-    return file;
+    *key = str_copy(line + strlen(MADE_BY));
+  } else if (file) {
+    fclose(file);
+    file = NULL;
+    unlink(path);
   }
   free(line);
-  if (file) fclose(file);
-  return NULL;
+  free(path);
+  return file;
 }
 
 char *cache_key(const char *name) {
@@ -76,7 +79,7 @@ bool cache_write(const char *name, const char *key, const char *rows) {
   bool written = folder_create(path);
   *slash = '/';
   FILE *file = written ? fopen(new_path, "w") : NULL;
-  if (file) fprintf(file, FORMAT "%s\n%s", key, rows);
+  if (file) fprintf(file, MADE_BY "%s\n%s", key, rows);
   written = file && !ferror(file);
   if (file && fclose(file) != 0) written = false;
   written = written && rename(new_path, path) == 0;

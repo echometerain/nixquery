@@ -13,6 +13,10 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ "$query" = --size ]; then # NUMBER MiB, in the order asked
+  for path; do number=${path##*/}; echo $(($(echo "${number%%-*}" | sed 's/^0*//') * 1048576)); done
+  exit 0
+fi
 fail() { echo "error: path '$1' is not valid" >&2; exit 1; }
 closure() {
   todo=$* seen=

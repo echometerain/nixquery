@@ -15,7 +15,10 @@ typedef struct {
   char *attribute; /* in the package list; NULL unless packages_match has found it */
   StrList paths; /* one per installed output */
   Origin origin;
+  char *input; /* the flake input it comes from, such as "nixpkgs"; "" if unknown */
+  char *set;   /* its package set there, such as "kdePackages"; "pkgs": top level; "" if unknown */
   Mark mark;
+  long long size; /* of its own outputs together, in bytes */
 } Package;
 
 typedef struct {

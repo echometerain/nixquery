@@ -20,10 +20,19 @@ endif
 deps = [
   dependency('libbrotlidec'),
   dependency('libcurl'),
-  dependency('libcjson'),
+  dependency('yyjson'),
 ]
 
+# Cached files from another commit are not used, as their layout may differ.
+commit = get_option('commit')
+commit_header = vcs_tag(
+  command: commit != '' ? ['echo', commit] : ['git', 'describe', '--always', '--dirty', '--abbrev=40', '--exclude=*'],
+  input: 'src/commit.h.in',
+  output: 'commit.h',
+  fallback: 'unknown')
+
 lib = static_library('nixquery',
+  commit_header,
   'src/str.c',
   'src/store_path.c',
   'src/match.c',

@@ -31,21 +31,20 @@ text files in its cache, and its settings, written by `n$ config`.
 
 ## Commands
 
-| Command | Purpose | apt name, also accepted |
-|---|---|---|
-| `n$ list [PATTERN]` | List installed packages | `list --installed` |
-| `n$ list --manual` | Only packages chosen by hand | `list --manual-installed` |
-| `n$ list --deps` | Include dependencies | none |
-| `n$ search WORD...` | Search all available packages | `search` |
-| `n$ info PACKAGE` | Show a package's details | `show` |
-| `n$ has NAME` | Find the installed package with a command or desktop entry | `provides` |
-| `n$ deps PACKAGE` | What a package needs | `depends` |
-| `n$ used-by PACKAGE` | Installed packages that need it | `rdepends` |
-| `n$ path PACKAGE` | Print an installed package's store path | none |
-| `n$ config` | Show or change settings | none |
+| Command | Purpose |
+|---|---|
+| `n$ list [PATTERN]` | List installed packages |
+| `n$ list --manual` | Only packages chosen by hand |
+| `n$ list --deps` | Include dependencies |
+| `n$ search WORD...` | Search all available packages |
+| `n$ info PACKAGE` | Show a package's details |
+| `n$ has NAME` | Find the installed package with a command or desktop entry |
+| `n$ deps PACKAGE` | What a package needs |
+| `n$ used-by PACKAGE` | Installed packages that need it |
+| `n$ path PACKAGE` | Print an installed package's store path |
+| `n$ config` | Show or change settings |
 
-The names in the last column work as aliases. They are listed in the man page but
-not in `--help`. `n$` alone prints the same text as `--help`: every command with a short
+`n$` alone prints the same text as `--help`: every command with a short
 description. An unknown command prints it too, and exits with 2.
 
 ### config
@@ -73,15 +72,31 @@ lose them. Relative paths are stored as absolute ones. A value is checked with
 ### list
 
 "Installed" means every package in an active profile, whether or not it was
-chosen by hand. Packages the user did not choose are marked `automatic`.
+chosen by hand. On a terminal, packages chosen by hand are marked `*`; when piped, the
+third column is `manual` or `automatic`.
 Outputs of one package (`jq-bin`, `jq-man`) are merged into one line.
 
 ```
 $ n$ list
-cowsay      3.8.4
-cups        2.4.20    automatic
-ripgrep     15.2.0
+cowsay      3.8.4     *   51.2 KiB   pkgs   system
+cups        2.4.20        8.9 MiB    pkgs   system
+ripgrep     15.2.0    *   6.7 MiB    pkgs   system
 ```
+
+The last columns are the size of the package itself (all its installed outputs, without what
+it needs), its package set, and its source: a flake input other than nixpkgs, else `system`,
+`home-manager`, `profile` or `default`. Set and source are empty if unknown, as for
+dependencies.
+
+| Option | Effect |
+|---|---|
+| `--size` | largest first |
+| `--set` | grouped by package set |
+| `--source` | grouped by source |
+
+They can be combined; with `--size` each group is sorted by size. On a terminal each group has
+a heading with its number of packages and their total size. When piped there are no headings,
+only the order changes.
 
 `--deps` adds the dependencies, about 4,100 store paths on the development
 machine. PATTERN is a case-insensitive substring of the name, or a glob if it
@@ -102,6 +117,11 @@ finds `emacsPackages.benchstat`. A word ending in a dot lists the whole set.
 Words such as `node.js` or `python3.14` contain a dot but name no set, so a word
 with a dot also matches top-level names and descriptions that contain it literally.
 Those results come last.
+
+`*` stands for any text and `?` for one character, as in `list`. A word with either must
+match the whole name (`python3*`, `emacsPackages.ma*`), is not looked for in descriptions and
+is not corrected for typos. Set names can have them too (`*Packages.requests`). Everything
+else, such as `c++` or `[`, is literal.
 
 Order: exact name, name starts with, name contains, description only. Within
 each group, top-level packages come first, then alphabetical.
@@ -209,6 +229,20 @@ it comes from (nixpkgs or a flake input), whether it is installed and by hand,
 and the installed version if it differs. It asks Nix directly (about 0.6 s), so
 this data is not stored.
 
+For an installed package it also prints:
+
+| Field | Meaning |
+|---|---|
+| `binary`, `desktop entry` | the files it exposes; `hidden binary` and `hidden desktop entry` if another package's copy is used |
+| `hidden version`, `version in use` | other installed versions; the second if one of those provides the files instead |
+| `path` | the store path of each installed output |
+| `size`, `with dependencies` | of its own outputs, and of everything it needs |
+| `dependency` | as `deps` |
+
+`dependent` is as `used-by`, and is also shown for a package that is only a dependency. When
+piped, a field with several values has one row for each. On a terminal they are joined, and only
+the first 20 dependencies and dependents are shown.
+
 `deps` lists direct runtime dependencies. For a package that is not
 installed it asks the binary cache, which needs internet.
 
@@ -234,14 +268,18 @@ unknown, up to three similar names are suggested, using the typo rule above.
 
 ### Files
 
-Three text files in `${XDG_CACHE_HOME:-~/.cache}/nixquery`. The first line of each is its
-key: what it was made from. A file whose key no longer fits is made again.
+Three text files in `${XDG_CACHE_HOME:-~/.cache}/nixquery`. The first line of each
+names the nixquery version and commit that wrote it, then its key: what it was made from. A
+file whose key no longer fits is made again. A file from another commit is deleted, because its
+layout may differ; outside NixOS or with a custom nixpkgs, the package list must then be made
+again with `n$ search --update`. The commit is set when building (`-Dcommit`); the flake uses the
+source's hash if there are uncommitted changes.
 
 | File | Key | Rows | Made by |
 |---|---|---|---|
 | `packages.tsv` | nixpkgs setting, revision | available packages: attribute, pname, version, description | `search` |
 | `inputs.tsv` | configuration flake, hash of its `flake.lock` | packages of flake inputs, and their store paths | `search` |
-| `installed.tsv` | configuration flake, resolved profiles | installed packages: origin, mark, pname, version, store paths; and what is chosen by hand | `list`, also after a rebuild |
+| `installed.tsv` | configuration flake, resolved profiles | installed packages: origin, mark, flake input, package set, size, pname, version, store paths; and what is chosen by hand | `list`, also after a rebuild |
 
 The installed list is separate from the package list: `list` and `has` read only the first,
 so a download never changes what they print. `search`, `info`, `path`, `deps` and `used-by`
@@ -261,7 +299,8 @@ If the list is from another revision:
    unstable, small and nixpkgs folders, in that order.
 2. Download its list, and read it one package at a time to save memory.
 
-This takes about 3 s. If it fails, for example offline, the old list is used with a warning.
+This takes about 1.6 s: 0.8 s to find and download the list, the rest to unpack and read it.
+Splitting the download over 4 or 8 connections was no faster. If it fails, for example offline, the old list is used with a warning.
 A revision that was never released has no list; `n$ search --update` then reads it from Nix.
 
 With `n$ config --nixpkgs`, or outside NixOS, `n$ search --update` always reads the packages
@@ -280,6 +319,25 @@ attribute that is its pname, else one with its pname and version, else one with 
 of several the shortest, then the first alphabetically. Packages of flake inputs are matched
 by store path. Compared with asking Nix for the store paths (9 s), 488 of 521 paths got the
 same attribute, and most others an equally good one (`util-linux`, not `utillinux`).
+
+### Sources of installed packages
+
+`installed.tsv` holds three things about where each package comes from: the origin (system,
+Home Manager, the user's profile or the default profile), the flake input, and the package
+set, such as `kdePackages`, or `pkgs` for the top level. Input and set are empty if unknown.
+
+- **System and Home Manager:** `manual.nix` looks for the same name, defined in the same place,
+  among the packages that the inputs offer; otherwise the input is the one whose source defines the package. The set is
+  the one in which the package's pname leads to that package, out of a fixed list. Wrappers
+  and generated scripts may have no set.
+- **`nix profile`:** from the profile's `manifest.json`. `nix-env` does not note it down.
+
+### Progress
+
+When an index is made again, a line on stderr says so. On a terminal a bar follows, which is
+erased at the end. It shows real progress: bytes downloaded and unpacked, packages reported by
+`nix search -v`, and `builtins.trace` messages from our own expressions. Only the total for
+`nix search` is an estimate, because Nix does not say it.
 
 ### Profiles
 
@@ -342,8 +400,9 @@ option's `definitionsWithLocations`:
 | Home Manager by itself | `home.packages` in `homeConfigurations` |
 
 Packages installed with `nix profile` are always manual. This includes packages
-from other inputs. A package matches by store path or, if the configuration has
-changed since the last rebuild, by pname.
+from other inputs. A package matches by name and version or, if the configuration
+has changed since the last rebuild, by pname. Store paths are not compared: working them out took
+10 s instead of 3.5 s, and gave the same marks for all 403 packages.
 
 Measured on the development machine: 200 of 201 system packages matched an
 installed path (11 s), and reading Home Manager's took 2 s. Everything Home Manager
@@ -352,19 +411,19 @@ installs there comes from its own modules, so all of it is `automatic`.
 are listed without a mark, and the update says so.
 
 If the configuration cannot be read, `list` warns, leaves out the
-`automatic` mark for system packages, and `list --manual` says why it
+mark for system packages, and `list --manual` says why it
 cannot answer for them.
 
 ### Keeping the installed list current
 
-Reading which packages were chosen by hand takes about 8 s, so its result is kept in
+Reading which packages were chosen by hand, and where they come from, takes about 3.5 s, so its result is kept in
 `installed.tsv`. `list` compares the active profiles with that file, whatever changed them:
 
 | Change | What `list` does |
 |---|---|
 | none | reads the file (under 10 ms) |
 | `nix-env`, `nix profile` | reads the profiles again (0.1 s) and keeps the marks |
-| NixOS, nix-darwin or Home Manager | also reads the configuration again (8 s) |
+| NixOS, nix-darwin or Home Manager | also reads the configuration again (3.5 s) |
 
 Other commands never read the configuration; after a change they read the profiles.
 
@@ -394,7 +453,7 @@ Known limits, to be stated in the man page:
 | Other Linux, and WSL | x86_64, ARM |
 | macOS, with or without nix-darwin | Apple silicon |
 
-Every command works on all of them. libcurl, Brotli and cJSON support them too. Only NixOS
+Every command works on all of them. libcurl, Brotli and yyjson support them too. Only NixOS
 on x86_64 has been tried so far; the others are covered by the tests below. Intel
 Macs are left out because the nixpkgs release in use no longer supports them.
 
@@ -439,7 +498,7 @@ C11, warnings as errors in development, no global mutable state. Aim for about
 
 - `run.c` uses `fork` and `execvp` with an argument list. No shell is involved,
   so user input cannot be interpreted as commands.
-- cJSON parses the output of `nix search`. Our own Nix
+- yyjson parses the published list and the output of `nix search`. Our own Nix
   expressions print tab-separated text instead.
 - `nix/*.nix` files are installed to `share/nixquery` and found through a path
   set at compile time, so they can be read and tested by themselves.
@@ -460,7 +519,7 @@ sh. In fish it does, so the package also installs the symlink `nqr`. The attribu
 
 One `package.nix` serves both the flake and nixpkgs. It:
 
-- depends on libcurl, Brotli and cJSON;
+- depends on libcurl, Brotli and yyjson;
 - finds `nix` through `PATH`, so it is the version the system uses;
 - installs a man page and bash, zsh and fish completions;
 - sets `description`, `homepage`, `license`, `mainProgram`, `maintainers` and
@@ -505,7 +564,7 @@ owner's steps.
   lists; when each file is made again.
 - **Module:** a virtual machine rebuilds, and the hook runs as the user.
 - **Settings:** saved, shown, restored with `default`, and unchanged after a bad
-  value; every alias runs the same command as its new name.
+  value.
 - **Read-only:** running every command, including `n$ search --update`, adds no `.drv` file or
   package to the store and changes no profile.
 - **Other systems:** GitHub Actions builds the flake and runs `list`,
