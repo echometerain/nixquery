@@ -47,6 +47,32 @@ dependents           claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
 
 ## Examples
 
+**List installed packages**, with their version, size, package set and source. Manually installed
+ones are marked `*`:
+
+```console
+$ n$ list
+btop                    1.4.8     *   2.3 MiB     pkgs              system
+coreutils-full          9.12          13.6 MiB    pkgs              system
+cowsay                  3.8.4     *   51.2 KiB    pkgs              system
+cups                    2.4.20        8.9 MiB     pkgs              system
+dolphin                 26.08.3   *   18.4 MiB    kdePackages       system
+git                     2.56.1    *   75.5 MiB    pkgs              system
+jq                      1.8.2     *   124.8 KiB   pkgs              system
+neovim                  0.12.7        654.9 KiB   pkgs              system
+nixos-version                         3.3 KiB                       system
+nixquery                0.1.0     *   407.0 KiB                     nixquery
+pandoc-cli              3.11      *   212.0 MiB   haskellPackages   system
+pixi                    0.87.0    *   167.5 MiB   pkgs              newpkgs
+ripgrep                 15.2.0    *   6.7 MiB     pkgs              system
+systemd                 262.2         51.0 MiB    pkgs              system
+tmuxplugin-catppuccin   2.1.3         614.3 KiB   tmuxPlugins       system
+vscode                  1.150.0   *   931.8 MiB   pkgs              system
+wlsunset                0.4.0         37.9 KiB    pkgs              home-manager
+zen-twilight            1.29t     *   36.5 KiB                      zen-browser
+...
+```
+
 **Search for a package**, with typo correction:
 
 ```console
@@ -71,14 +97,6 @@ emacsPackages.magit                 20261024.1444
 emacsPackages.magit-annex           20260315.126
 emacsPackages.magit-browse-commit   20260412.1414
 40 more; use --all or --limit N
-```
-
-**List installed packages.** Manually installed ones are marked `*`:
-
-```console
-$ n$ list 'c*'
-cowsay   3.8.4    *   51.2 KiB   pkgs   system
-cups     2.4.20       8.9 MiB    pkgs   system
 ```
 
 **Find which package provides a command**, including hidden duplicates:
