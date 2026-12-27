@@ -17,6 +17,7 @@ that do not exist are skipped:
 - Home Manager's packages are found inside whichever of these contains them.
 - Dependencies are not installed packages. They are in the store, where the packages that need them
   find them, but not in a profile, so you cannot run their commands. `n$ list --deps` adds them.
+  `n$` calls them non-profile dependencies.
 - In `deps` and `deps-on`, `[in profile]` marks packages that are installed themselves. The others
   are only there because something needs them, or not at all if you ask about a package that is not
   installed.
@@ -74,6 +75,15 @@ part of the version here too: `gcc 16.2.0-libgcc`.
   since the last rebuild.
 - If the configuration cannot be read, or is not a flake, system and Home Manager packages have no
   mark.
+
+## Marks in `list`
+
+| On a terminal | When piped | Meaning |
+|---|---|---|
+| `*` | `manual` | manually installed |
+| nothing | `automatic` | installed by a module or another package |
+| `~` | `dependency` | non-profile dependency, only with `--deps` |
+| nothing | empty | installed, but it is not known by whom |
 
 ## Hidden packages
 
@@ -140,6 +150,8 @@ mark in `search` depends on this, so it can be on another attribute than the one
 
 ## Dependencies in `info`
 
+- **`installed`** is `no, non-profile dependency` if this version is in the store only because
+  installed packages need it.
 - **`depends on`** is what the installed package needs to run, found by looking at which store paths
   its files refer to. **`with dependencies`** counts these, what they need in turn, and the package
   itself.

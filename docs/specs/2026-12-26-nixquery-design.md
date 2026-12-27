@@ -105,7 +105,7 @@ a heading with its number of packages and their total size. When piped there are
 only the order changes.
 
 `--deps` adds the dependencies, about 4,100 store paths on the development
-machine. PATTERN is a case-insensitive substring of the name, or a glob if it
+machine, marked `~` on a terminal. PATTERN is a case-insensitive substring of the name, or a glob if it
 contains `*` or `?`.
 
 ### search
@@ -252,6 +252,9 @@ For an installed package it also prints:
 `build dependencies` are the packages that nixpkgs declares for building it (`nativeBuildInputs`,
 `buildInputs` and the like), installed or not. Setup scripts, which have no version, are left out.
 They belong to the version in nixpkgs, and do not count in `with dependencies`.
+
+For a package that is not in a profile but that the profiles need in this version, `installed` is
+`no, non-profile dependency`.
 
 `dependent` is as `deps-on`, and is also shown for a package that is only a dependency. When
 piped, a field with several values has one row for each. On a terminal they are joined, and only

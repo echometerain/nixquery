@@ -278,10 +278,11 @@ static void print_list(Rows *rows, const Arrangement *arrangement, const App *ap
     bool grouped = arrangement->by_set || arrangement->by_source;
     if (app->ui.terminal && grouped && (i == 0 || compare_group(&items[i - 1], &items[i]) != 0))
       add_group_heading(table, &items[i], items + rows->count);
-    /* On a terminal, a star marks what was manually installed. */
+    /* On a terminal, * is manually installed and ~ a non-profile dependency. */
     const char *mark = row->mark;
     if (app->ui.terminal && strcmp(mark, "manual") == 0) mark = "*";
     if (app->ui.terminal && strcmp(mark, "automatic") == 0) mark = "";
+    if (app->ui.terminal && strcmp(mark, DEPENDENCY) == 0) mark = "~";
     char *size = app->ui.terminal ? ui_size(row->size) : str_format("%lld", row->size);
     char *version = ui_dim(&app->ui, row->version);
     table_add(table, (const char *[]){row->name, version, mark, size, row->set ? row->set : "",
@@ -783,25 +784,28 @@ static Running start_requisites(const Installed *installed) {
 
 /* Adds the packages in the active profiles, and their dependencies, that need this one.
  * requisites: from start_requisites. version may be NULL: any.
- * *is_there tells whether it is there at all. */
+ * found gets the names with version that are there. */
 static bool find_users(const Installed *installed, const Running *requisites, const char *pname, const char *version,
-                       Rows *rows, bool *is_there) {
+                       Rows *rows, StrList *found) {
   StrList closure = {0}, targets = {0}, referrers = {0}, users = {0};
   bool succeeded = store_query_finish(requisites, &closure);
   list_sort(&closure);
   /* Every output counts, also those that are only a dependency. */
   for (size_t i = 0; i < closure.count; i++) {
-    StoreName found = store_name_parse(closure.items[i]);
-    if (strcmp(found.pname, pname) == 0 && (!version || strcmp(found.version, version) == 0))
+    StoreName name = store_name_parse(closure.items[i]);
+    if (strcmp(name.pname, pname) == 0 && (!version || strcmp(name.version, version) == 0)) {
+      char *full_name = str_format("%s%s%s", name.pname, *name.version ? "-" : "", name.version);
       list_add(&targets, closure.items[i]);
-    store_name_free(&found);
+      if (!list_has(found, full_name)) list_add(found, full_name);
+      free(full_name);
+    }
+    store_name_free(&name);
   }
   succeeded = succeeded && store_query("--referrers", &targets, &referrers);
   for (size_t i = 0; i < referrers.count; i++)
     if (list_has_sorted(&closure, referrers.items[i]) && !list_has_sorted(&targets, referrers.items[i]))
       list_add(&users, referrers.items[i]);
   rows_add_others(rows, installed, &users, NULL);
-  *is_there = targets.count > 0;
   list_free(&users);
   list_free(&referrers);
   list_free(&targets);
@@ -1027,18 +1031,19 @@ int command_info(const App *app, int argc, char **argv) {
 
   const Package *package = find_exact(app, &installed, name, full_name, &code);
   Mark mark = package ? package->mark : MARK_UNKNOWN;
+  Rows users = {0};
+  StrList found = {0};
+  char *pname = wanted_pname(app, package, name);
+  if (!find_users(&installed, &requisites, pname, package ? package->version : NULL, &users, &found)) code = ERROR;
+  free(pname);
   if (!installed.failed)
-    add_field(table, "installed", !package ? "no" : mark == MARK_MANUAL ? "yes, manual"
-                                  : mark == MARK_AUTOMATIC ? "yes, automatic" : "yes");
+    add_field(table, "installed", mark == MARK_MANUAL ? "yes, manual" : mark == MARK_AUTOMATIC ? "yes, automatic"
+                                  : package ? "yes" : list_has(&found, full_name) ? "no, non-profile dependency" : "no");
+  list_free(&found);
   if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
   if (package && !add_installed_fields(table, app, &installed, package, name)) code = ERROR;
   add_row_values(table, app, "build dependencies", &build, NULL, name);
-  Rows users = {0};
-  bool is_there = false;
-  char *pname = wanted_pname(app, package, name);
-  if (!find_users(&installed, &requisites, pname, package ? package->version : NULL, &users, &is_there)) code = ERROR;
   add_row_values(table, app, "dependent", &users, "deps-on", name);
-  free(pname);
   table_print(table, &app->ui);
   installed_free(&installed);
   free(rows);
@@ -1092,16 +1097,17 @@ int command_deps_on(const App *app, int argc, char **argv) {
   const Package *package = installed_find(&installed, name, NULL);
   char *pname = wanted_pname(app, package, name);
   Rows rows = {0};
-  bool is_there = false;
+  StrList found = {0};
   Running requisites = start_requisites(&installed);
-  bool succeeded = find_users(&installed, &requisites, pname, package ? package->version : NULL, &rows, &is_there) &&
+  bool succeeded = find_users(&installed, &requisites, pname, package ? package->version : NULL, &rows, &found) &&
                    !installed.failed;
 
   int code = !succeeded ? ERROR : rows.count ? FOUND : NOTHING;
-  if (code == NOTHING && (is_there || package)) ui_error("no installed package needs %s", name);
+  if (code == NOTHING && (found.count || package)) ui_error("no installed package needs %s", name);
   else if (code == NOTHING) ui_error("nothing installed contains \"%s\"", name);
   rows_print(&rows, app);
   free(pname);
+  list_free(&found);
   installed_free(&installed);
   return code;
 }

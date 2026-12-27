@@ -164,6 +164,9 @@ is "list ignores case" "$out" "ripgrep${t}15.2.0${t}manual"
 run_list --deps openssl
 is "list --deps" "$out" "openssl${t}3.0.18${t}dependency
 openssl${t}3.5.1${t}dependency"
+run_tty list --deps openssl
+is "list --deps on a terminal" "$out" "openssl   3.0.18   ~   53.0 MiB
+openssl   3.5.1    ~   45.0 MiB"
 run_list openssl
 is "list without --deps" "$out$code" 1
 run list a b
@@ -545,6 +548,13 @@ version in use${t}162.0.1
 path${t}$NIX_STORE_DIR/${hash}20-firefox-163.0
 size${t}20971520
 with dependencies${t}20971520"
+run info openssl
+is "info: only a dependency" "$out" "name${t}openssl
+version${t}3.5.1
+from${t}nixpkgs
+installed${t}no, non-profile dependency
+dependent${t}curl 8.17.0
+dependent${t}ripgrep 15.2.0"
 run info 'zen-browser#twilight'
 is "info: a flake input" "$out" "name${t}zen-browser#twilight
 version${t}1.28t
