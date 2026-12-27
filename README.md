@@ -85,7 +85,7 @@ binaries            rg
 path                /nix/store/y6aiwsx3n0z6nnbg0bcmg3dz9va2sd5p-ripgrep-15.2.0
 size                6.7 MiB
 with dependencies   55.7 MiB
-depends on          gcc 16.2.0, glibc 2.44-79, pcre2 10.49
+depends on          gcc 16.2.0 (lib), glibc 2.44-79, pcre2 10.49
 dependent           claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
 ```
 

@@ -505,6 +505,9 @@ path${t}$NIX_STORE_DIR/${hash}12-ripgrep-15.2.0
 size${t}12582912
 with dependencies${t}30408704
 depends on${t}openssl 3.5.1"
+run info curl
+has_text "info: outputs" "$out" "depends on${t}openssl 3.0.18 (bin)
+depends on${t}openssl 3.5.1 (bin, out)"
 run info firefox
 is "info: another version is installed" "$out" "name${t}firefox
 version${t}164.0
@@ -546,13 +549,19 @@ is "info without a package" "$code" 2
 section "deps"
 export STUB_LOG=$base/log
 run deps ripgrep
-is "deps: itself is left out" "$out" "openssl${t}3.5.1${t}dependency"
+is "deps: itself is left out" "$out" "openssl${t}3.5.1${t}dependency${t}"
 is "deps: installed, so no download" "$(grep -c -- '--store' "$STUB_LOG")" 0
 rm "$STUB_LOG"
 run deps hello
-is "deps: not installed" "$out" "glibc${t}2.42${t}dependency"
+is "deps: not installed" "$out" "glibc${t}2.42${t}dependency${t}"
 is "deps: asks the cache" "$(grep -c -- '--store https://cache.nixos.org' "$STUB_LOG")" 1
 unset STUB_LOG
+run deps curl
+is "deps: outputs, piped" "$out" "openssl${t}3.0.18${t}dependency${t}bin
+openssl${t}3.5.1${t}dependency${t}bin,out"
+run_tty deps curl
+is "deps: outputs, on a terminal" "$out" "openssl   3.0.18 (bin)       dependency
+openssl   3.5.1 (bin, out)   dependency"
 run deps cowsay
 is "deps: none" "$out$code" 1
 is "deps: none, message" "$err" 'n$: cowsay needs no other packages'
@@ -563,8 +572,8 @@ is "deps: not in the cache" "$out$code" 2
 
 section "used-by"
 run used-by openssl
-is "used-by a dependency" "$out" "curl${t}8.17.0${t}
-ripgrep${t}15.2.0${t}"
+is "used-by a dependency" "$out" "curl${t}8.17.0${t}${t}
+ripgrep${t}15.2.0${t}${t}"
 run used-by curl
 is "used-by: nothing" "$out$code" 1
 is "used-by: nothing, message" "$err" 'n$: no installed package needs curl'

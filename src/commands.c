@@ -64,6 +64,7 @@ static Installed load_matched(const App *app) {
 typedef struct {
   char *name, *version;
   const char *mark; /* one of row_marks */
+  StrList outputs; /* those meant, "out" for the main one; empty for list */
   /* Only for list: */
   long long size;
   const char *set, *source; /* NULL if unknown; they belong to the installed packages */
@@ -107,6 +108,7 @@ static int compare_rows(const void *a, const void *b) {
 static void row_free(Row *row) {
   free(row->name);
   free(row->version);
+  list_free(&row->outputs);
 }
 
 static void rows_free(Rows *rows) {
@@ -126,6 +128,8 @@ static void rows_merge(Rows *rows) {
       continue;
     }
     last->hidden = last->hidden && row->hidden;
+    for (size_t j = 0; j < row->outputs.count; j++)
+      if (!list_has(&last->outputs, row->outputs.items[j])) list_add(&last->outputs, row->outputs.items[j]);
     /* A package keeps its own size, whatever else of it is also a dependency. */
     if ((strcmp(row->mark, DEPENDENCY) == 0) == (strcmp(last->mark, DEPENDENCY) == 0)) last->size += row->size;
     row_free(row);
@@ -133,12 +137,40 @@ static void rows_merge(Rows *rows) {
   rows->count = count;
 }
 
-/* Prints the rows in order and frees them. */
+/* The row's outputs, such as "bin, lib"; "" if it is only the main one. */
+static char *join_outputs(Row *row, const char *separator) {
+  char *text = str_copy("");
+  if (row->outputs.count == 1 && strcmp(row->outputs.items[0], "out") == 0) return text;
+  list_sort(&row->outputs);
+  for (size_t i = 0; i < row->outputs.count; i++) {
+    char *longer = str_format("%s%s%s", text, i ? separator : "", row->outputs.items[i]);
+    free(text);
+    text = longer;
+  }
+  return text;
+}
+
+/* Such as "16.2.0 (lib)". */
+static char *version_with_outputs(Row *row) {
+  char *outputs = join_outputs(row, ", ");
+  char *text = *outputs ? str_format("%s (%s)", row->version, outputs) : str_copy(row->version);
+  free(outputs);
+  return text;
+}
+
+/* Prints the rows in order and frees them. When piped, the outputs have their own column. */
 static void rows_print(Rows *rows, const App *app) {
   rows_merge(rows);
-  Table *table = table_new(3);
-  for (size_t i = 0; i < rows->count; i++)
-    table_add(table, (const char *[]){rows->items[i].name, rows->items[i].version, rows->items[i].mark}, NULL);
+  bool terminal = app->ui.terminal;
+  Table *table = table_new(terminal ? 3 : 4);
+  for (size_t i = 0; i < rows->count; i++) {
+    Row *row = &rows->items[i];
+    char *version = terminal ? version_with_outputs(row) : str_copy(row->version);
+    char *outputs = join_outputs(row, ",");
+    table_add(table, (const char *[]){row->name, version, row->mark, outputs}, NULL);
+    free(version);
+    free(outputs);
+  }
   table_print(table, &app->ui);
   rows_free(rows);
 }
@@ -713,8 +745,10 @@ static void rows_add_others(Rows *rows, const Installed *installed, const StrLis
     StoreName name = store_name_parse(path);
     bool is_own = own && strcmp(name.pname, own->pname) == 0 && strcmp(name.version, own->version) == 0;
     const Package *package = installed_owner(installed, path);
-    if (package && !is_own) rows_add(rows, package->pname, package->version, "");
-    else if (!is_own && !is_part_of_profile(installed, path)) rows_add(rows, name.pname, name.version, "dependency");
+    Row *row = NULL;
+    if (package && !is_own) row = rows_add(rows, package->pname, package->version, "");
+    else if (!is_own && !is_part_of_profile(installed, path)) row = rows_add(rows, name.pname, name.version, DEPENDENCY);
+    if (row) list_add(&row->outputs, *name.output ? name.output : "out");
     store_name_free(&name);
   }
 }
@@ -828,8 +862,10 @@ static void add_row_values(Table *table, const App *app, const char *field, Rows
   rows_merge(rows);
   StrList values = {0};
   for (size_t i = 0; i < rows->count; i++) {
-    const Row *row = &rows->items[i];
-    char *value = str_format("%s%s%s", row->name, *row->version ? " " : "", row->version);
+    Row *row = &rows->items[i];
+    char *version = version_with_outputs(row);
+    char *value = str_format("%s%s%s", row->name, *version ? " " : "", version);
+    free(version);
     list_add(&values, value);
     free(value);
   }

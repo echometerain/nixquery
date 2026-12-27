@@ -257,6 +257,10 @@ profiles need. Results that are not installed packages themselves are marked
 `dependency`, and the package asked about may be one too (`n$ used-by openssl`).
 Paths used only by old system generations are left out.
 
+`info`, `deps` and `used-by` name the outputs meant, unless it is only the main one:
+`gcc 16.2.0 (lib)`, or `openssl 3.5.1 (bin, out)`. When piped, `deps` and `used-by` have them in
+the last column, separated by commas.
+
 PACKAGE is an attribute name (`ripgrep`, `python3Packages.requests`). If it is
 unknown, up to three similar names are suggested, using the typo rule above.
 

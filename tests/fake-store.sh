@@ -45,7 +45,7 @@ package 23 foo-1.0
 package 24 foo-1.0
 package 25 curl-8.17.0 bin/curl
 refs 12 ripgrep-15.2.0 12 ripgrep-15.2.0 17 openssl-3.5.1
-refs 25 curl-8.17.0 28 openssl-3.5.1-bin 27 openssl-3.0.18-bin
+refs 25 curl-8.17.0 17 openssl-3.5.1 28 openssl-3.5.1-bin 27 openssl-3.0.18-bin
 # Two versions of a dependency, each with an output that needs the other output
 package 26 openssl-3.0.18
 package 27 openssl-3.0.18-bin

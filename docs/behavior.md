@@ -28,6 +28,11 @@ by a digit. The outputs of one package (`jq-1.8.2-bin`, `jq-1.8.2-man`) are show
 An unusual ending stays in the version, so one package can take two lines: `shadow 4.20.4` and
 `shadow 4.20.4-su`.
 
+`info`, `deps` and `used-by` show which outputs are meant, unless it is only the main one:
+`gcc 16.2.0 (lib)` is gcc's libraries, not the compiler. In `openssl 3.5.1 (bin, out)`, `out` is
+the main output. In `used-by` these are the outputs that need the package. Unusual outputs are
+part of the version here too: `gcc 16.2.0-libgcc`.
+
 ## Manually installed packages
 
 | Package | Mark |

@@ -176,7 +176,7 @@ list	name, version, \fBmanual\fR / \fBautomatic\fR / \fBdependency\fR / empty, b
 search	name, version, \fBinstalled\fR / empty, description
 info	field, value; a field with several values has a row for each
 has	name, version, file, \fBhidden\fR / empty
-deps, used\-by	name, version, \fBdependency\fR / empty
+deps, used\-by	name, version, \fBdependency\fR / empty, outputs separated by commas / empty
 path	store path
 config	name, value, \fBdefault\fR / empty
 .TE
@@ -188,6 +188,13 @@ In
 .BR deps " and " used\-by ,
 .B dependency
 means that the package is not an installed package itself.
+The outputs are empty if only the main one is meant; otherwise
+.B out
+is the main one.
+On a terminal and in
+.B info
+they follow the version, as in
+.BR "gcc 16.2.0 (lib)" .
 .PP
 Errors, warnings, hints and progress go to standard error. Hints are left out when
 piped.
