@@ -19,42 +19,6 @@ Blazingly fast 🚀 Nix package search
 
 **Using fish?** `$` is special there, so type `nqr` instead of `n$`
 
-## Install
-
-Works on NixOS, other Linux distributions with Nix (including WSL), and macOS on Apple
-silicon.
-
-Try it without installing:
-
-```sh
-nix run github:echometerain/nixquery -- list
-```
-
-Add it to your profile:
-
-```sh
-nix profile install github:echometerain/nixquery
-```
-
-Or use the module for NixOS or Home Manager. It also updates the list of installed packages
-after every rebuild, so that `n$ list` is always instant. Add the input to your flake:
-
-```nix
-inputs.nixquery.url = "github:echometerain/nixquery";
-```
-
-Then, in a module that receives `inputs`:
-
-```nix
-{ inputs, ... }:
-{
-  imports = [ inputs.nixquery.nixosModules.default ]; # or homeModules.default
-  programs.nixquery.enable = true;
-}
-```
-
-There is also `overlays.default`, which adds `pkgs.nixquery`.
-
 ## Use cases
 
 **Search for a package**, with typo correction:
@@ -149,6 +113,42 @@ flake   /home/me/dotfiles
 ```
 
 `man 'n$'` describes every option, field and exit code.
+
+## Install
+
+Works on NixOS, other Linux distributions with Nix (including WSL), and macOS on Apple
+silicon.
+
+Try it without installing:
+
+```sh
+nix run github:echometerain/nixquery -- list
+```
+
+Add it to your profile:
+
+```sh
+nix profile install github:echometerain/nixquery
+```
+
+Or use the module for NixOS or Home Manager. It also updates the list of installed packages
+after every rebuild, so that `n$ list` is always instant. Add the input to your flake:
+
+```nix
+inputs.nixquery.url = "github:echometerain/nixquery";
+```
+
+Then, in a module that receives `inputs`:
+
+```nix
+{ inputs, ... }:
+{
+  imports = [ inputs.nixquery.nixosModules.default ]; # or homeModules.default
+  programs.nixquery.enable = true;
+}
+```
+
+There is also `overlays.default`, which adds `pkgs.nixquery`.
 
 ## Develop
 
