@@ -27,9 +27,13 @@ enum { FOUND = 0, NOTHING = 1, ERROR = 2 };
 /* The next option's value, -1 after the last one, or '?' after printing an error. */
 static int next_option(int argc, char **argv, const struct option *options) {
   opterr = 0;
+  /* What getopt reads next: afterwards, optind does not always say which one it was. */
+  int next = optind;
+  while (next < argc && (argv[next][0] != '-' || !argv[next][1])) next++;
+  const char *text = next < argc ? argv[next] : "";
   int option = getopt_long(argc, argv, ":", options, NULL);
-  if (option == '?') ui_error("unknown option %s; see: n$ --help", argv[optind - 1]);
-  if (option == ':') ui_error("%s needs a value", argv[optind - 1]);
+  if (option == '?') ui_error("unknown option %s; see: n$ --help", text);
+  if (option == ':') ui_error("%s needs a value", text);
   return option == ':' ? '?' : option;
 }
 
@@ -373,7 +377,7 @@ int command_path(const App *app, int argc, char **argv) {
   const char *output = NULL;
   for (int option; (option = next_option(argc, argv, options)) != -1; output = optarg)
     if (option == '?') return ERROR;
-  if (argc - optind != 1) {
+  if (argc - optind != 1 || !*argv[optind]) {
     ui_error("path needs one package");
     return ERROR;
   }
@@ -472,11 +476,17 @@ static bool has_in_any_output(const Package *package, const char *file) {
   return false;
 }
 
+/* The package whose copy of a file is used, or NULL. */
+static const Package *find_provider(const Installed *installed, const StrList *profiles, const char *file) {
+  const Package *provider = NULL;
+  for (size_t i = 0; i < profiles->count && !provider; i++)
+    provider = follow_to_package(installed, profiles->items[i], file);
+  return provider;
+}
+
 /* Adds the package whose copy of file is used, then those whose copies are hidden. */
 static bool add_providers(Table *table, const Installed *installed, const StrList *profiles, const char *file) {
-  const Package *used = NULL;
-  for (size_t i = 0; i < profiles->count && !used; i++)
-    used = follow_to_package(installed, profiles->items[i], file);
+  const Package *used = find_provider(installed, profiles, file);
   if (!used) return false;
   table_add(table, (const char *[]){used->pname, used->version, file, ""}, NULL);
   for (size_t i = 0; i < installed->count; i++) {
@@ -487,22 +497,27 @@ static bool add_providers(Table *table, const Installed *installed, const StrLis
   return true;
 }
 
-/* The profiles' desktop entries with part in their name. */
-static StrList find_desktop_entries(const StrList *profiles, const char *part) {
+/* The profiles' desktop entries with part in their name. The .desktop of either does not count. */
+static StrList find_desktop_entries(const StrList *profiles, const char *name) {
   StrList files = {0};
-  for (size_t i = 0; i < profiles->count; i++) {
+  char *part = str_copy(name), *ending = strrchr(part, '.');
+  if (ending && strcmp(ending, DESKTOP_SUFFIX) == 0) *ending = '\0';
+  for (size_t i = 0; *part && i < profiles->count; i++) {
     char *folder = str_format("%s/" DESKTOP_FOLDER, profiles->items[i]);
     DIR *entries = opendir(folder);
     for (struct dirent *entry; entries && (entry = readdir(entries));) {
       const char *suffix = strrchr(entry->d_name, '.');
-      if (!suffix || strcmp(suffix, DESKTOP_SUFFIX) != 0 || !str_contains(entry->d_name, part)) continue;
+      if (!suffix || strcmp(suffix, DESKTOP_SUFFIX) != 0) continue;
       char *file = str_format(DESKTOP_FOLDER "/%s", entry->d_name);
-      if (!list_has(&files, file)) list_add(&files, file);
+      char *own_name = str_format("%.*s", (int)(suffix - entry->d_name), entry->d_name);
+      if (str_contains(own_name, part) && !list_has(&files, file)) list_add(&files, file);
+      free(own_name);
       free(file);
     }
     if (entries) closedir(entries);
     free(folder);
   }
+  free(part);
   list_sort(&files);
   return files;
 }
@@ -545,6 +560,7 @@ enum { TERMINAL_LIMIT = 20 };
 typedef struct {
   Entry entry;
   int order; /* lower is better: a Rank, or the number of edits */
+  bool named; /* a word is its own name, and not only its pname */
   bool installed;
 } Result;
 
@@ -565,6 +581,12 @@ static int count_edits(const Entry *entry, const StrList *words) {
   return total;
 }
 
+static bool is_named(const Entry *entry, const StrList *words) {
+  for (size_t i = 0; i < words->count; i++)
+    if (strcasecmp(entry_own_name(entry), words->items[i]) == 0) return true;
+  return false;
+}
+
 /* The packages that match, or have a similar name instead. */
 static Results find_packages(const PackageList *packages, const StrList *words, bool similar) {
   Results results = {0};
@@ -574,7 +596,7 @@ static Results find_packages(const PackageList *packages, const StrList *words, 
     if (order < 0 || (!similar && order == NO_MATCH)) continue;
     if (results.count % 256 == 0)
       results.items = mem_resize(results.items, results.count + 256, sizeof *results.items);
-    results.items[results.count++] = (Result){.entry = *entry, .order = order};
+    results.items[results.count++] = (Result){.entry = *entry, .order = order, .named = is_named(entry, words)};
   }
   return results;
 }
@@ -597,6 +619,7 @@ static int compare_results(const void *a, const void *b) {
   if (x->order != y->order) return x->order - y->order;
   bool x_top = entry_top_level(&x->entry), y_top = entry_top_level(&y->entry);
   if (x_top != y_top) return x_top ? -1 : 1;
+  if (x->named != y->named) return x->named ? -1 : 1;
   return compare_names(x->entry.attr, y->entry.attr);
 }
 
@@ -715,10 +738,23 @@ int command_search(const App *app, int argc, char **argv) {
 
 /* ---- info, deps and deps-on ---- */
 
+/* The packages with a similar name, or with this name in a set. */
+static Results find_similar(const PackageList *packages, const char *name) {
+  Results results = {0};
+  for (size_t i = 0; i < packages->count; i++) {
+    const Entry *entry = &packages->items[i];
+    int edits = strcasecmp(entry_own_name(entry), name) == 0 ? 0 : match_similar(entry, name);
+    if (edits < 0 || strcmp(entry->attr, name) == 0) continue;
+    results.items = mem_resize(results.items, results.count + 1, sizeof *results.items);
+    results.items[results.count++] = (Result){.entry = *entry, .order = edits};
+  }
+  return results;
+}
+
 /* Says that there is no such package, with up to three similar names. */
 static void print_unknown(const char *name, const PackageList *packages) {
   char *names = str_copy("");
-  Results similar = find_packages(packages, &(StrList){(char *[]){(char *)name}, 1}, true);
+  Results similar = find_similar(packages, name);
   if (similar.count) qsort(similar.items, similar.count, sizeof *similar.items, compare_results);
   for (size_t i = 0; i < similar.count && i < 3; i++) {
     char *longer = str_format("%s%s%s", names, i ? ", " : "; similar names: ", similar.items[i].entry.attr);
@@ -947,6 +983,25 @@ static void add_row_values(Table *table, const App *app, const char *field, Rows
   rows_free(rows);
 }
 
+/* Whether another package's copy of one of its commands or desktop entries is used. */
+static bool has_hidden_files(const Installed *installed, const Package *package) {
+  static const char *const folders[] = {"bin", DESKTOP_FOLDER}, *const suffixes[] = {NULL, DESKTOP_SUFFIX};
+  StrList profiles = profiles_by_use(installed);
+  bool hidden = package->hidden;
+  for (int i = 0; i < 2; i++) {
+    StrList files = files_in(package, folders[i], suffixes[i]);
+    for (size_t j = 0; j < files.count && !hidden; j++) {
+      char *file = str_format("%s/%s", folders[i], files.items[j]);
+      const Package *provider = find_provider(installed, &profiles, file);
+      hidden = provider && provider != package;
+      free(file);
+    }
+    list_free(&files);
+  }
+  list_free(&profiles);
+  return hidden;
+}
+
 /* Adds the package's files in a folder; those that another package's copy hides are apart. */
 static void add_files(Table *table, const App *app, const Installed *installed, const Package *package,
                       const char *folder, const char *suffix, const char *field, StrList *users) {
@@ -954,9 +1009,7 @@ static void add_files(Table *table, const App *app, const Installed *installed, 
   StrList used = {0}, hidden = {0};
   for (size_t i = 0; i < files.count; i++) {
     char *file = str_format("%s/%s", folder, files.items[i]);
-    const Package *provider = NULL;
-    for (size_t j = 0; j < profiles.count && !provider; j++)
-      provider = follow_to_package(installed, profiles.items[j], file);
+    const Package *provider = find_provider(installed, &profiles, file);
     list_add(provider && provider != package ? &hidden : &used, files.items[i]);
     if (provider && !list_has(users, provider->paths.items[0])) list_add(users, provider->paths.items[0]);
     free(file);
@@ -986,7 +1039,9 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
   for (size_t i = 0; i < installed->count; i++) {
     const Package *other = &installed->items[i];
     if (other == package || strcmp(other->pname, package->pname) != 0) continue;
-    add_field(table, list_has(&providers, other->paths.items[0]) ? "version in use" : "hidden version", other->version);
+    const char *field = list_has(&providers, other->paths.items[0]) ? "version in use"
+                      : has_hidden_files(installed, other) ? "hidden version" : "other version";
+    add_field(table, field, other->version);
   }
   list_free(&providers);
 
@@ -1091,7 +1146,9 @@ int command_info(const App *app, int argc, char **argv) {
   if (!installed.failed)
     add_field(table, "installed", mark == MARK_MANUAL ? "yes, manual" : mark == MARK_AUTOMATIC ? "yes, automatic"
                                   : package ? "yes" : list_has(&versions, described.version) ? "no, non-profile dependency" : "no");
-  if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
+  /* The version in the name can be longer: glibc 2.44 is "glibc-2.44-79". */
+  if (package && strcmp(package->version, version) != 0 && strcmp(package->version, described.version) != 0)
+    add_field(table, "installed version", package->version);
   add_other_versions(table, app, &installed, pname, &versions);
   list_free(&versions);
   store_name_free(&described);
@@ -1117,7 +1174,7 @@ static int query_other(const App *app, const Installed *installed, const char *n
     for (size_t j = 0; j < package->paths.count; j++) list_add(paths, package->paths.items[j]);
     return store_query("--references", paths, needed) ? FOUND : ERROR;
   }
-  if (paths->count) return cache_query("--references", paths, needed) ? FOUND : ERROR;
+  if (paths->count) return cache_query("--references", paths, name, needed) ? FOUND : ERROR;
   ui_error("%s has no store path on this system", name);
   return ERROR;
 }

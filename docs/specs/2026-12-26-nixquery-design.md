@@ -130,7 +130,8 @@ is not corrected for typos. Set names can have them too (`*Packages.requests`). 
 else, such as `c++` or `[`, is literal.
 
 Order: exact name, name starts with, name contains, description only. Within
-each group, top-level packages come first, then alphabetical.
+each group, top-level packages come first, then one whose attribute is the word (others can have
+the same pname, as `eject` has `util-linux`), then alphabetical.
 
 ```
 $ n$ search ripgrep
@@ -179,7 +180,7 @@ own name and version are merged into the shortest attribute.
 
 Finds which installed package provides a command or desktop entry. NAME is matched
 exactly against command names, and against desktop entry file names with or without
-`.desktop`. If nothing matches exactly, desktop entries containing NAME are shown,
+`.desktop`. If nothing matches exactly, desktop entries containing NAME before `.desktop` are shown,
 so `calculator` finds `org.gnome.Calculator.desktop`.
 
 ```
@@ -246,7 +247,7 @@ For an installed package it also prints:
 | Field | Meaning |
 |---|---|
 | `binaries`, `desktop entries` | the files it exposes; `hidden binaries` and `hidden desktop entries` if another package's copy is used |
-| `hidden version`, `version in use` | other installed versions; the second if one of those provides the files instead |
+| `version in use`, `hidden version`, `other version` | other installed versions: one that provides the files instead, one with files that another package provides, or neither |
 | `path` | the store path of each installed output |
 | `size`, `with dependencies` | of its own outputs, and of everything it needs |
 | `depends on` | as `deps` |
@@ -279,7 +280,8 @@ In `deps` and `deps-on`, packages that are in a profile themselves are marked `[
 the last column, separated by commas.
 
 PACKAGE is an attribute name (`ripgrep`, `python3Packages.requests`). If it is
-unknown, up to three similar names are suggested, using the typo rule above.
+unknown, up to three similar names are suggested, using the typo rule above, or the same name in a
+set (`kdePackages.breeze` for `breeze`). Quotes, as in `emacsPackages."0x0"`, are optional.
 
 ### Output rules
 
@@ -289,7 +291,7 @@ unknown, up to three similar names are suggested, using the typo rule above.
 - When piped: one line per result, tab-separated, no colour, nothing cut and no
   hints. Columns are documented in the man page and only ever added at the end.
 - Results go to stdout. Hints, warnings and progress go to stderr.
-- Exit codes: 0 found, 1 nothing found, 2 error.
+- Exit codes: 0 found, 1 nothing found, 2 error, also if the output cannot be written.
 - Errors say what to do next: `no package list yet; run: n$ search --update`.
 
 ## How it works
@@ -343,8 +345,9 @@ Known limits of the published list: it is made on x86_64 Linux; and it has
 ### Attributes of installed packages
 
 The published list has no store paths, so an installed package is matched by name: the
-attribute that is its pname, else one with its pname and version, else one with its pname;
-of several the shortest, then the first alphabetically. Packages of flake inputs are matched
+one with its pname in its package set (known from the configuration), else the attribute that is its
+pname in the same version, else one with its pname and version, else the attribute that is its pname
+in any version, else one with its pname; of several the shortest, then the first alphabetically. Packages of flake inputs are matched
 by store path. For `python3.14-requests` the name is `requests`, in a set whose digits fit the
 interpreter (`python314Packages`), and the version must be the same. Compared with asking Nix for the store paths (9 s), 488 of 521 paths got the
 same attribute, and most others an equally good one (`util-linux`, not `utillinux`).

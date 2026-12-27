@@ -54,6 +54,7 @@ bool is_part_of_profile(const Installed *installed, const char *path);
 bool store_query(const char *option, const StrList *paths, StrList *result);
 Running store_query_start(const char *option, const StrList *paths); /* the same in two steps */
 bool store_query_finish(const Running *running, StrList *result);
-bool cache_query(const char *option, const StrList *paths, StrList *result); /* asks cache.nixos.org */
+/* The same from cache.nixos.org, for the store paths of the package called name. */
+bool cache_query(const char *option, const StrList *paths, const char *name, StrList *result);
 
 #endif

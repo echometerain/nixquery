@@ -133,9 +133,12 @@ except for `nix profile` packages.
 The package list has no store paths, so an installed package gets the attribute that fits best:
 
 1. For a flake input's package, the one with the same store path.
-2. The attribute that equals its name.
-3. One with the same name and version.
-4. One with the same name.
+2. The one with its name in its package set, if `n$ list` shows a set: `kdePackages.ark`, not the
+   unrelated `ark`.
+3. The attribute that equals its name, if the version is the same.
+4. One with the same name and version: `gnome-tecla` for `tecla 51.0`, not the unrelated `tecla 1.6.3`.
+5. The attribute that equals its name, whatever the version.
+6. One with the same name.
 
 Packages for an interpreter have its version in their store name, such as `python3.14-requests` or
 `perl5.42.3-URI`. They are matched to the set for that interpreter: `python314Packages.requests`,
@@ -165,6 +168,10 @@ example, `perlPackages.URI` gets the mark, but `perl5Packages.URI`, the same pac
   not in a profile themselves.
 - **`dependents`** lists what needs the installed version, or else the version that `info` shows. If
   the package is not installed, `n$ deps-on` covers all its versions instead.
+- **Other installed versions** are `version in use` if one provides this package's files instead,
+  `hidden version` if another package provides some of theirs, else `other version`.
+- **`installed version`** is shown if it differs from the version in nixpkgs. A longer version in the
+  store name (`glibc-2.44-79` for 2.44) is not a difference.
 - **`depends on`** is what the installed package needs to run, found by looking at which store paths
   its files refer to. **`with dependencies`** counts these, what they need in turn, and the package
   itself.
@@ -187,12 +194,19 @@ Every word must match. Case is ignored.
 | `python3*` | whole names only, not descriptions |
 
 **Order:** exact name, name that starts with the word, name that contains it, description. With
-several words, the worst match counts. Then the top level comes before sets, then alphabetical
-order.
+several words, the worst match counts. Then the top level comes before sets, then the package whose
+attribute is the word (`util-linux` before `eject`, which has the same name in the store), then
+alphabetical order.
+
+**Suggestions** in `info` and `deps` for an unknown name follow the typo rule below, and include
+packages with exactly this name in a set: `kdePackages.breeze` for `breeze`.
 
 **Typos** are corrected only if nothing matches: one edit for words of 4 to 7 letters, two for
 longer words, none for shorter ones. Swapping two neighbouring letters is one edit. Words with `*`
 or `?` are not corrected.
+
+**Quotes:** attributes are shown and accepted without the quotes that Nix needs in
+`emacsPackages."0x0"`. `info` accepts them with quotes too.
 
 **Duplicates:** the same name and version in several sets is shown once, with the shortest
 attribute, unless a word contains `.` or `#`.

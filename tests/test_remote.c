@@ -71,8 +71,8 @@ int main(void) {
   write_listing("nixpkgs/nixpkgs-26.11pre", "");
 
   publish("{\"packages\":{\"a.b\":{\"meta\":{\"description\":\"Odd \\\"{}\\\\\\\" text,\\n\\ttabs\",\"x\":{\"y\":[{}]}},"
-          "\"pname\":\"b\",\"version\":\"1\"}, \n\"c\":{\"pname\":\"c\",\"version\":\"\",\"meta\":{}}},\"version\":2}", 0);
-  check(REMOTE_OK, VERSION, "a.b\tb\t1\tOdd \"{}\\\" text,  tabs\nc\tc\t\t\n");
+          "\"pname\":\"b\",\"version\":\"1\"}, \n\"s.\\\"0.1\\\"\":{\"pname\":\"z\"},\"c\":{\"pname\":\"c\",\"version\":\"\",\"meta\":{}}},\"version\":2}", 0);
+  check(REMOTE_OK, VERSION, "a.b\tb\t1\tOdd \"{}\\\" text,  tabs\ns.0.1\tz\t\t\nc\tc\t\t\n");
   check(REMOTE_NOT_PUBLISHED, "26.11.20261220.7777777", NULL);
   check(REMOTE_FAILED, "26.11pre5.abcdef0123", NULL); /* found, but its list cannot be read */
 

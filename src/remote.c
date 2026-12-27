@@ -136,6 +136,12 @@ static void add_field(Buffer *rows, yyjson_val *object, const char *name, const 
   buffer_add(rows, end, 1);
 }
 
+/* An attribute without the quotes in 'emacsPackages."0x0"', as "nix search" gives it. */
+static void add_attribute(Buffer *rows, const char *attribute) {
+  for (const char *c = attribute; *c; c++)
+    if (*c != '"') buffer_add(rows, c, 1);
+}
+
 static bool add_package(Reader *reader) {
   buffer_add(&reader->package, "}", 1);
   /* Turn the comma after the previous package, or the space before the first, into a brace. */
@@ -147,7 +153,7 @@ static bool add_package(Reader *reader) {
   yyjson_obj_iter items = yyjson_obj_iter_with(yyjson_doc_get_root(json));
   yyjson_val *attribute = yyjson_obj_iter_next(&items), *package = yyjson_obj_iter_get_val(attribute);
   if (package) {
-    buffer_add(&reader->rows, yyjson_get_str(attribute), strlen(yyjson_get_str(attribute)));
+    add_attribute(&reader->rows, yyjson_get_str(attribute));
     buffer_add(&reader->rows, "\t", 1);
     add_field(&reader->rows, package, "pname", "\t");
     add_field(&reader->rows, package, "version", "\t");

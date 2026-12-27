@@ -294,6 +294,12 @@ run has nosuch
 is "has: a missing file in a linked folder" "$out$code" 1
 run has ''
 is "has: empty name" "$code" 2
+run has desktop
+is "has: every desktop entry ends with .desktop" "$out$code" 1
+run has .desktop
+is "has: only the ending" "$out$code" 1
+run has Calculator.desktop
+has_text "has: part of a desktop entry, with the ending" "$out" "org.gnome.Calculator.desktop"
 # ripgrep in a user profile that comes first in PATH
 mkdir -p "$NIX_STORE_DIR/${hash}06-profile/bin" "$NIX_STORE_DIR/${hash}50-ripgrep-16.0/bin"
 echo program > "$NIX_STORE_DIR/${hash}50-ripgrep-16.0/bin/rg"
@@ -315,6 +321,12 @@ run search ripgrep
 is "search, piped" "$out" "ripgrep${t}15.2.0${t}installed${t}$summary
 repgrep${t}0.17.1${t}${t}$replacer"
 is "search exit code" "$code" 0
+run search procps --limit 1
+is "search: the attribute before others with that pname" "$out" "procps${t}4.0.7${t}installed${t}Utilities that give information about processes"
+run search http_parser.rb
+is "search: a name with a dot" "$out" "rubyPackages.http_parser.rb${t}0.8${t}${t}Parser"
+run search rubyPackages.http_parser.rb
+is "search: a name with a dot, in its set" "$out$err" "rubyPackages.http_parser.rb${t}0.8${t}${t}Parser"
 is "search, piped, says nothing else" "$err" ""
 run_tty search ripgrep
 is "search on a terminal" "$out" "ripgrep   15.2.0   [installed]
@@ -433,7 +445,7 @@ is "read from Nix for this revision: no reminder" "$err" ""
 echo 26.11.20261220.1fbe61b > "$NIXQUERY_VERSION_FILE"
 run search --update
 is "--update alone" "$out$code" 0
-has_text "--update alone: counts" "$err" "The package list has 49 packages."
+has_text "--update alone: counts" "$err" "The package list has 51 packages."
 
 section "a custom nixpkgs"
 printf 'flake=/config\nnixpkgs=/my/nixpkgs\n' > "$settings"
@@ -595,6 +607,16 @@ build dependencies   tool01 1, tool02 1, tool03 1,
 run info ripgrpe
 is "info: unknown" "$out$code" 1
 is "info: suggests" "$err" 'n$: no package "ripgrpe"; similar names: ripgrep'
+run info rip
+is "info: only similar names are suggested" "$err" 'n$: no package "rip"'
+run info benchstat
+is "info: suggests the same name in a set" "$err" 'n$: no package "benchstat"; similar names: emacsPackages.benchstat'
+run info coreutils-full
+is "info: the store has a longer version than Nix" "$(printf '%s' "$out" | grep version)" "version${t}9"
+run info jq
+has_text "info: another version that is not hidden" "$out" "
+other version${t}1.7
+"
 run info 'x"${y}'
 is "info: odd input" "$out$code" 1
 is "info: odd input, message" "$err" 'n$: no package "x"${y}"'
@@ -635,6 +657,7 @@ run deps ripgrpe
 is "deps: unknown" "$err$code" 'n$: no package "ripgrpe"; similar names: ripgrep1'
 run deps 'zen-browser#twilight'
 is "deps: not in the cache" "$out$code" 2
+is "deps: not in the cache, message" "$err" 'n$: cache.nixos.org does not have zen-browser#twilight, so what it needs is not known'
 
 section "deps-on"
 run deps-on openssl
@@ -713,6 +736,22 @@ is "an unknown command: help on stderr" "$err" "n\$: unknown command \"install\"
 $help"
 run ''
 is "an empty command" "$code" 2
+run install --help
+is "an unknown command with --help" "$out$code" 2
+run path ''
+is "path: empty name" "$out$code" 2
+for arguments in '-ab' 'jq -ab' '--manual -ab'; do
+  # shellcheck disable=SC2086
+  run list $arguments
+  is "list $arguments" "$err$code" 'n$: unknown option -ab; see: n$ --help2'
+done
+if [ -c /dev/full ]; then
+  for arguments in list 'path jq' --help; do
+    # shellcheck disable=SC2086
+    "$n" $arguments > /dev/full 2> "$base/err"
+    is "output that cannot be written: $arguments" "$?" 2
+  done
+fi
 run --nonsense
 is "an unknown option" "$out$code" 2
 

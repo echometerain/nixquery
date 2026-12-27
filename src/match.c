@@ -5,7 +5,8 @@
 #include <string.h>
 
 /* "emacsPackages.ben" is the set "emacsPackages" (set_length letters) and the
- * name "ben". Without a '.' or '#' there is no set and name is everything. */
+ * name "ben". Without a '.' or '#' there is no set and name is everything. After a
+ * '#' all is the name, as flake inputs have no sets. */
 typedef struct {
   const char *text, *name;
   size_t set_length;
@@ -13,9 +14,8 @@ typedef struct {
 } Split;
 
 static Split split(const char *text) {
-  const char *last = NULL;
-  for (const char *c = text; *c; c++)
-    if (*c == '.' || *c == '#') last = c;
+  const char *last = strchr(text, '#');
+  if (!last) last = strrchr(text, '.');
   if (!last) return (Split){.text = text, .name = text};
   return (Split){text, last + 1, (size_t)(last - text), *last};
 }
@@ -77,9 +77,18 @@ static bool same_set(const Split *attr, const Split *wanted) {
          glob(attr->text, attr->set_length, wanted->text, wanted->set_length);
 }
 
+/* Whether the attribute is in a set and ends with this word: "http_parser.rb" is a name with
+ * a dot, in rubyPackages. */
+static bool is_dotted_name(const Split *attr, const char *word) {
+  size_t length = strlen(attr->text), word_length = strlen(word);
+  return attr->separator == '.' && length > word_length && attr->text[length - word_length - 1] == '.' &&
+         str_starts(attr->text + length - word_length, word);
+}
+
 static Rank match_word(const Entry *entry, const char *word) {
   Split attr = split(entry->attr), wanted = split(word);
   if (wanted.separator && same_set(&attr, &wanted)) return rank_name(attr.name, wanted.name);
+  if (wanted.separator == '.' && *wanted.name && is_dotted_name(&attr, word)) return EXACT;
 
   Rank rank = rank_name(attr.name, word);
   if (attr.separator == '.') return rank;

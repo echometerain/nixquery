@@ -11,7 +11,17 @@ let
   root = if parts == null then (builtins.getFlake nixpkgs).legacyPackages.${system}
     else (builtins.getFlake flake).inputs.${builtins.head parts}.packages.${system} or { };
   name = if parts == null then attr else builtins.elemAt parts 1;
-  p = builtins.foldl' (s: a: s.${a} or { }) root (builtins.filter builtins.isString (builtins.split "\\." name));
+  # A name can have a dot in it, as rubyPackages."http_parser.rb" has, with or without the quotes.
+  # So if the first part leads to no package, it is tried together with the next ones.
+  words = builtins.filter builtins.isString (builtins.split "\\." (builtins.replaceStrings [ "\"" ] [ "" ] name));
+  find = s: words: let
+      count = builtins.length words;
+      part = from: length: builtins.genList (i: builtins.elemAt words (from + i)) length;
+      under = n: let a = builtins.concatStringsSep "." (part 0 n); in
+        if builtins.isAttrs s && s ? ${a} then find s.${a} (part n (count - n)) else { };
+      found = builtins.filter c.isPackage (builtins.genList (i: under (i + 1)) count);
+    in if count == 0 then s else if found == [ ] then { } else builtins.head found;
+  p = find root words;
   meta = p.meta or { };
   first = v: if builtins.isList v then (if v == [ ] then "" else builtins.head v) else v;
   licence = l: if builtins.isList l then builtins.concatStringsSep ", " (map licence l)

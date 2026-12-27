@@ -39,6 +39,8 @@ while [ $i -le 25 ]; do
   i=$((i + 1))
 done
 if [ "$format" = published ]; then
+  package killall procps 4.0.7 'Part of procps'
+  package 'rubyPackages.\"http_parser.rb\"' http_parser.rb 0.8 'Parser'
   package emacsPackages.benchstat benchstat 1.0 'Compare benchmarks'
   package emacsPackages.emacs-extra emacs-extra 2.0 'Extras for Emacs'
   printf '},"version":2'

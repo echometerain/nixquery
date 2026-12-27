@@ -42,6 +42,14 @@ int main(void) {
   CHECK(rank("zen-browser.twilight", NULL, &twilight) == NO_MATCH);
   CHECK(rank("twi", NULL, &twilight) == PREFIX);
   CHECK(rank("firefox", NULL, &twilight) == DESCRIPTION);
+  static const Entry parser = {"rubyPackages.http_parser.rb", "ruby3.4-http_parser.rb", "1", ""};
+  CHECK(rank("HTTP_parser.rb", NULL, &parser) == EXACT); /* a name with a dot */
+  CHECK(rank("rubyPackages.http_parser.rb", NULL, &parser) == EXACT);
+  CHECK(rank("parser.rb", NULL, &parser) == NO_MATCH);
+  static const Entry dotted = {"tools#calc.gui", "calc", "1", ""};
+  CHECK(rank("tools#", NULL, &dotted) == PREFIX);
+  CHECK(rank("tools#calc.gui", NULL, &dotted) == EXACT);
+  CHECK_STR(entry_own_name(&dotted), "calc.gui");
   CHECK(rank("rip", "fast", &ripgrep) == NO_MATCH);
   CHECK(rank("fast", "rip", &ripgrep) == NO_MATCH);
   CHECK(rank("rip", "silver", &ripgrep) == DESCRIPTION);

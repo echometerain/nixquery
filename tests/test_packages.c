@@ -12,13 +12,15 @@ static Entry entries[] = {
   {"python313Packages.requests", "requests", "2.34", ""}, {"python314Packages.requests", "requests", "2.34", ""},
   {"perl5Packages.URI", "URI", "5.36", ""}, {"perlPackages.URI", "URI", "5.36", ""},
   {"rubyPackages_4_0.rack", "rack", "3", ""}, {"rubyPackages_3_4.rack", "rack", "3", ""},
-  {"requests", "requests", "2.34", ""}, {"haskellPackages.p11", "kit", "1", ""},
+  {"requests", "requests", "2.34", ""},
+  {"ark", "ark", "0.1", ""}, {"kdePackages.ark", "ark", "26.08", ""},
+  {"tecla", "tecla", "1.6", ""}, {"gnome-tecla", "tecla", "51", ""}, {"haskellPackages.p11", "kit", "1", ""},
 };
 enum { COUNT = sizeof entries / sizeof *entries };
 
-static void check(char *pname, char *version, const char *expected) {
+static void check_in_set(char *set, char *pname, char *version, const char *expected) {
   char *path[] = {"/nix/store/x"};
-  Package package = {.pname = pname, .version = version, .paths = {path, 1}};
+  Package package = {.set = set, .pname = pname, .version = version, .paths = {path, 1}};
   Installed installed = {.items = &package, .count = 1};
   PackageList list = {.items = entries, .count = COUNT, .nixpkgs_count = COUNT};
   packages_match(&list, &installed);
@@ -36,6 +38,10 @@ static void check(char *pname, char *version, const char *expected) {
   free(package.attribute);
 }
 
+static void check(char *pname, char *version, const char *expected) {
+  check_in_set("", pname, version, expected);
+}
+
 int main(void) {
   check("btop", "1.4", "btop");
   check("btop", "1.3", "btop");         /* the pname itself, whatever the version */
@@ -43,6 +49,11 @@ int main(void) {
   check("net-tools", "3", "net");
   check("zed", "1", "zed1"); /* the first alphabetically */
   check("curl", "1", "curl"); /* an attribute, though its pname differs */
+  check("tecla", "51", "gnome-tecla"); /* not another package that has the pname as attribute */
+  check("tecla", "52", "tecla");
+  check_in_set("kdePackages", "ark", "26.08", "kdePackages.ark");
+  check_in_set("kdePackages", "ark", "26.04", "kdePackages.ark"); /* the set is known, whatever the version */
+  check_in_set("kdePackages", "btop", "1.4", "btop"); /* the list does not have it there */
   check("unknown", "1", NULL);
   /* The store has the interpreter in the name; its version must fit the set. */
   check("python3.14-requests", "2.34", "python314Packages.requests");

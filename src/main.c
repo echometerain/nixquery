@@ -42,17 +42,24 @@ static const Command *find_command(const char *name) {
   return NULL;
 }
 
+/* The exit code: an error if the output could not be written, for example to a full disk. */
+static int finish(int code) {
+  if (fflush(stdout) == 0 && !ferror(stdout)) return code;
+  ui_error("cannot write the output");
+  return 2;
+}
+
 int main(int argc, char **argv) {
   const char *last = argc > 1 ? argv[argc - 1] : "";
-  if (argc == 1 || (argc <= 3 && strcmp(last, "--help") == 0)) {
+  const Command *command = argc > 1 ? find_command(argv[1]) : NULL;
+  if (argc == 1 || ((argc == 2 || (argc == 3 && command)) && strcmp(last, "--help") == 0)) {
     print_help(stdout);
-    return 0;
+    return finish(0);
   }
   if (argc == 2 && strcmp(last, "--version") == 0) {
     puts("nixquery " NIXQUERY_VERSION);
-    return 0;
+    return finish(0);
   }
-  const Command *command = find_command(argv[1]);
   if (!command) {
     fprintf(stderr, "n$: unknown command \"%s\"\n\n", argv[1]);
     print_help(stderr);
@@ -61,5 +68,5 @@ int main(int argc, char **argv) {
   App app = {.ui = ui_start(), .config = config_load()};
   int code = command->function(&app, argc - 1, argv + 1);
   config_free(&app.config);
-  return code;
+  return finish(code);
 }

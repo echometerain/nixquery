@@ -93,6 +93,18 @@ static int compare_namings(const void *a, const void *b) {
   return strcmp(((const Naming *)a)->pname, ((const Naming *)b)->pname);
 }
 
+/* How well an entry fits a package that has its pname, or has its attribute as pname. */
+static int fit(const Entry *entry, const Package *package, const char *pname) {
+  size_t set_length = package->set ? strlen(package->set) : 0;
+  /* The configuration says that it comes from this set. */
+  if (set_length && strncmp(entry->attr, package->set, set_length) == 0 && entry->attr[set_length] == '.' &&
+      strcmp(entry->attr + set_length + 1, pname) == 0)
+    return 5;
+  bool same_version = strcmp(entry->version, package->version) == 0;
+  if (strcmp(entry->attr, pname) == 0) return same_version ? 4 : 2;
+  return same_version ? 3 : 1;
+}
+
 /* Considers an entry for the namings whose pname is `pname`. */
 static void consider(Naming *namings, size_t count, const Entry *entry, const char *pname) {
   size_t low = 0, high = count;
@@ -107,8 +119,7 @@ static void consider(Naming *namings, size_t count, const Entry *entry, const ch
     if (naming->pname != package->pname &&
         (strcmp(entry->version, package->version) != 0 || !fits_interpreter(entry->attr, package->pname)))
       continue;
-    /* The attribute that is the pname, then one of the same version, then any. */
-    int score = strcmp(entry->attr, pname) == 0 ? 3 : strcmp(entry->version, package->version) == 0 ? 2 : 1;
+    int score = fit(entry, package, pname);
     if (score < naming->score) continue;
     if (score == naming->score && !attr_is_better(entry->attr, naming->attribute)) continue;
     naming->score = score;

@@ -18,7 +18,7 @@ int match_similar(const Entry *entry, const char *word);    /* edits needed, or 
 int match_distance(const char *a, const char *b);           /* ignores case; a swap of neighbours is 1 */
 bool match_pattern(const char *name, const char *pattern);  /* substring, or whole name with * and ? */
 
-const char *entry_own_name(const Entry *entry); /* after the last '#' or '.', else attr */
+const char *entry_own_name(const Entry *entry); /* after the '#' or the last '.', else attr */
 bool entry_top_level(const Entry *entry);
 
 /* Whether a is the better of two attributes for one package: the shorter, then the

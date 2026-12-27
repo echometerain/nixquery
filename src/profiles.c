@@ -66,7 +66,8 @@ static Running query_start(const char *store, const char *option, const StrList 
   return running;
 }
 
-bool store_query_finish(const Running *running, StrList *result) {
+/* name: of the package that the binary cache was asked about, or NULL. */
+static bool finish_query(const Running *running, const char *name, StrList *result) {
   if (!running->child) return true;
   RunResult answer = run_finish(running, NULL);
   bool succeeded = answer.status == 0;
@@ -74,11 +75,18 @@ bool store_query_finish(const Running *running, StrList *result) {
     add_lines(result, answer.out);
   } else {
     char *reason = run_nix_error(&answer);
-    ui_error("%s", reason);
+    if (name && str_contains(reason, "is not valid"))
+      ui_error("cache.nixos.org does not have %s, so what it needs is not known", name);
+    else
+      ui_error("%s", reason);
     free(reason);
   }
   run_result_free(&answer);
   return succeeded;
+}
+
+bool store_query_finish(const Running *running, StrList *result) {
+  return finish_query(running, NULL, result);
 }
 
 Running store_query_start(const char *option, const StrList *paths) {
@@ -90,9 +98,9 @@ bool store_query(const char *option, const StrList *paths, StrList *result) {
   return store_query_finish(&running, result);
 }
 
-bool cache_query(const char *option, const StrList *paths, StrList *result) {
+bool cache_query(const char *option, const StrList *paths, const char *name, StrList *result) {
   Running running = query_start("https://cache.nixos.org", option, paths);
-  return store_query_finish(&running, result);
+  return finish_query(&running, name, result);
 }
 
 static Mark find_mark(const Known *known, Origin origin, const char *name, const char *pname) {
