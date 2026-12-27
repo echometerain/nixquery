@@ -137,8 +137,14 @@ The package list has no store paths, so an installed package gets the attribute 
 3. One with the same name and version.
 4. One with the same name.
 
+Packages for an interpreter have its version in their store name, such as `python3.14-requests` or
+`perl5.42.3-URI`. They are matched to the set for that interpreter: `python314Packages.requests`,
+not `python313Packages.requests`. The package's own version must be the same too. A set without a
+version, such as `perlPackages` or `rubyPackages`, is taken to be for the interpreter you have.
+
 If several fit equally well, the shortest is used, then the first alphabetically. The `[installed]`
-mark in `search` depends on this, so it can be on another attribute than the one you installed.
+mark in `search` depends on this, so it can be on another attribute than the one you installed. For
+example, `perlPackages.URI` gets the mark, but `perl5Packages.URI`, the same package, does not.
 
 ## Package set and source in `list`
 

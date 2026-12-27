@@ -345,7 +345,8 @@ Known limits of the published list: it is made on x86_64 Linux; and it has
 The published list has no store paths, so an installed package is matched by name: the
 attribute that is its pname, else one with its pname and version, else one with its pname;
 of several the shortest, then the first alphabetically. Packages of flake inputs are matched
-by store path. Compared with asking Nix for the store paths (9 s), 488 of 521 paths got the
+by store path. For `python3.14-requests` the name is `requests`, in a set whose digits fit the
+interpreter (`python314Packages`), and the version must be the same. Compared with asking Nix for the store paths (9 s), 488 of 521 paths got the
 same attribute, and most others an equally good one (`util-linux`, not `utillinux`).
 
 ### Sources of installed packages

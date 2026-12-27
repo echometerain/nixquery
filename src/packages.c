@@ -1,5 +1,6 @@
 #include "packages.h"
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,26 +59,56 @@ void packages_free(PackageList *list) {
 /* An installed package and the best attribute found for it. */
 typedef struct {
   Package *package;
+  const char *pname; /* to look for in the list: the package's, or that without the interpreter */
   const char *attribute;
   int score;
 } Naming;
 
-static int compare_namings(const void *a, const void *b) {
-  return strcmp(((const Naming *)a)->package->pname, ((const Naming *)b)->package->pname);
+/* "requests" in "python3.14-requests"; NULL if the name does not start with an interpreter. */
+static const char *without_interpreter(const char *pname) {
+  const char *c = pname;
+  while (islower((unsigned char)*c)) c++;
+  if (c == pname || !isdigit((unsigned char)*c)) return NULL;
+  while (isdigit((unsigned char)*c) || *c == '.') c++;
+  return *c == '-' && c[1] ? c + 1 : NULL;
 }
 
-/* Considers an entry for the installed packages whose pname is `pname`. */
+/* Whether an attribute is in a set for the interpreter that a pname starts with. For "python3.14-"
+ * that is "python314Packages", "python3Packages" or "pythonPackages", but not "python313Packages". */
+static bool fits_interpreter(const char *attribute, const char *pname) {
+  while (islower((unsigned char)*pname))
+    if (*attribute++ != *pname++) return false;
+  const char *end = strrchr(attribute, '.'), *packages = strstr(attribute, "Packages");
+  if (!end || !packages || packages > end) return false;
+  for (const char *c = attribute; c < end; c++) {
+    if (c < packages && !isdigit((unsigned char)*c)) return false;
+    if (!isdigit((unsigned char)*c)) continue;
+    while (*pname == '.') pname++;
+    if (*c != *pname++) return false;
+  }
+  return true;
+}
+
+static int compare_namings(const void *a, const void *b) {
+  return strcmp(((const Naming *)a)->pname, ((const Naming *)b)->pname);
+}
+
+/* Considers an entry for the namings whose pname is `pname`. */
 static void consider(Naming *namings, size_t count, const Entry *entry, const char *pname) {
   size_t low = 0, high = count;
   while (low < high) {
     size_t middle = low + (high - low) / 2;
-    if (strcmp(namings[middle].package->pname, pname) < 0) low = middle + 1;
+    if (strcmp(namings[middle].pname, pname) < 0) low = middle + 1;
     else high = middle;
   }
-  for (; low < count && strcmp(namings[low].package->pname, pname) == 0; low++) {
+  for (; low < count && strcmp(namings[low].pname, pname) == 0; low++) {
     Naming *naming = &namings[low];
+    const Package *package = naming->package;
+    if (naming->pname != package->pname &&
+        (strcmp(entry->version, package->version) != 0 || !fits_interpreter(entry->attr, package->pname)))
+      continue;
     /* The attribute that is the pname, then one of the same version, then any. */
-    int score = strcmp(entry->attr, pname) == 0 ? 3 : strcmp(entry->version, naming->package->version) == 0 ? 2 : 1;
+    int score = strcmp(entry->attr, pname) == 0 ? 3 : strcmp(entry->version, package->version) == 0 ? 2 : 1;
     if (score < naming->score) continue;
     if (score == naming->score && !attr_is_better(entry->attr, naming->attribute)) continue;
     naming->score = score;
@@ -97,18 +128,24 @@ static const char *input_attribute(const PackageList *list, const Package *packa
 }
 
 void packages_match(const PackageList *list, Installed *installed) {
-  Naming *namings = mem_resize(NULL, installed->count, sizeof *namings);
-  for (size_t i = 0; i < installed->count; i++) namings[i] = (Naming){.package = &installed->items[i]};
-  if (installed->count) qsort(namings, installed->count, sizeof *namings, compare_namings);
+  Naming *namings = mem_resize(NULL, 2 * installed->count, sizeof *namings);
+  size_t count = 0;
+  for (size_t i = 0; i < installed->count; i++) {
+    Package *package = &installed->items[i];
+    const char *rest = without_interpreter(package->pname);
+    namings[count++] = (Naming){.package = package, .pname = package->pname};
+    if (rest) namings[count++] = (Naming){.package = package, .pname = rest};
+  }
+  if (count) qsort(namings, count, sizeof *namings, compare_namings);
   for (size_t i = 0; i < list->nixpkgs_count; i++) {
     const Entry *entry = &list->items[i];
-    consider(namings, installed->count, entry, entry->pname);
-    if (strcmp(entry->attr, entry->pname) != 0) consider(namings, installed->count, entry, entry->attr);
+    consider(namings, count, entry, entry->pname);
+    if (strcmp(entry->attr, entry->pname) != 0) consider(namings, count, entry, entry->attr);
   }
-  for (size_t i = 0; i < installed->count; i++) {
+  for (size_t i = 0; i < count; i++) {
     Package *package = namings[i].package;
     const char *exact = input_attribute(list, package), *attribute = exact ? exact : namings[i].attribute;
-    if (attribute) package->attribute = str_copy(attribute);
+    if (attribute && !package->attribute) package->attribute = str_copy(attribute);
   }
   free(namings);
 }

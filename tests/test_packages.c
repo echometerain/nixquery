@@ -9,13 +9,18 @@ static Entry entries[] = {
   {"nettools", "net-tools", "2.10", ""}, {"net", "net-tools", "9", ""},
   {"zed2", "zed", "1", ""},              {"zed1", "zed", "1", ""},
   {"other", "x", "1", ""},               {"curl", "curl-full", "1", ""},
+  {"python313Packages.requests", "requests", "2.34", ""}, {"python314Packages.requests", "requests", "2.34", ""},
+  {"perl5Packages.URI", "URI", "5.36", ""}, {"perlPackages.URI", "URI", "5.36", ""},
+  {"rubyPackages_4_0.rack", "rack", "3", ""}, {"rubyPackages_3_4.rack", "rack", "3", ""},
+  {"requests", "requests", "2.34", ""}, {"haskellPackages.p11", "kit", "1", ""},
 };
+enum { COUNT = sizeof entries / sizeof *entries };
 
 static void check(char *pname, char *version, const char *expected) {
   char *path[] = {"/nix/store/x"};
   Package package = {.pname = pname, .version = version, .paths = {path, 1}};
   Installed installed = {.items = &package, .count = 1};
-  PackageList list = {.items = entries, .count = 8, .nixpkgs_count = 8};
+  PackageList list = {.items = entries, .count = COUNT, .nixpkgs_count = COUNT};
   packages_match(&list, &installed);
   if (expected) CHECK_STR(package.attribute, expected);
   else CHECK(package.attribute == NULL);
@@ -39,5 +44,13 @@ int main(void) {
   check("zed", "1", "zed1"); /* the first alphabetically */
   check("curl", "1", "curl"); /* an attribute, though its pname differs */
   check("unknown", "1", NULL);
+  /* The store has the interpreter in the name; its version must fit the set. */
+  check("python3.14-requests", "2.34", "python314Packages.requests");
+  check("python3.13-requests", "2.34", "python313Packages.requests");
+  check("python3.12-requests", "2.34", NULL);
+  check("python3.14-requests", "2.33", NULL); /* another version, so perhaps not from this nixpkgs */
+  check("perl5.42.3-URI", "5.36", "perlPackages.URI");
+  check("ruby3.4-rack", "3", "rubyPackages_3_4.rack");
+  check("p11-kit", "1", NULL);
   return TEST_RESULT();
 }
