@@ -8,7 +8,7 @@
 
 /* What the file of installed packages says about installed packages. All empty if it says nothing. */
 typedef struct {
-  StrList manual; /* sorted names, with and without version, of packages chosen by hand */
+  StrList manual; /* sorted names, with and without version, of manually installed packages */
   StrList sources; /* sorted; see source_find */
   bool system, home; /* whether those parts of the configuration could be read */
   char *managed;   /* what they belong to: see Installed; NULL if unknown */

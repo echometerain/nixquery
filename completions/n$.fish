@@ -15,7 +15,7 @@ for name in 'n$' nqr
     complete -c $name -n "not __fish_seen_subcommand_from $all" -l help -d 'Show help'
     complete -c $name -n "not __fish_seen_subcommand_from $all" -l version -d 'Show the version'
 
-    complete -c $name -n '__fish_seen_subcommand_from list' -l manual -d 'Only packages chosen by hand'
+    complete -c $name -n '__fish_seen_subcommand_from list' -l manual -d 'Only manually installed packages'
     complete -c $name -n '__fish_seen_subcommand_from list' -l deps -d 'Include dependencies'
     complete -c $name -n '__fish_seen_subcommand_from list' -l size -d 'Largest first'
     complete -c $name -n '__fish_seen_subcommand_from list' -l set -d 'Group by package set'

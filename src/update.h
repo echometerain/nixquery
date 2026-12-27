@@ -16,7 +16,7 @@ void update_packages(const Config *config, bool forced);
 /* With a list that is not updated by itself, says how old it is. */
 void remind_update(const Config *config);
 
-/* Writes the list of installed packages, with which were chosen by hand, if the profiles
+/* Writes the list of installed packages, with which are manually installed, if the profiles
  * have changed since the last time. */
 void update_installed(const Config *config);
 

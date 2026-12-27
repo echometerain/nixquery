@@ -53,7 +53,7 @@ emacsPackages.magit-browse-commit   20260412.1414
 40 more; use --all or --limit N
 ```
 
-**List installed packages.** Those chosen by hand are marked `*`:
+**List installed packages.** Manually installed ones are marked `*`:
 
 ```console
 $ n$ list 'c*'
@@ -80,7 +80,7 @@ homepage            https://github.com/BurntSushi/ripgrep
 licence             Unlicense OR MIT
 command             rg
 from                nixpkgs
-installed           yes, by hand
+installed           yes, manual
 binary              rg
 path                /nix/store/y6aiwsx3n0z6nnbg0bcmg3dz9va2sd5p-ripgrep-15.2.0
 size                6.7 MiB

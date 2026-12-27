@@ -147,9 +147,9 @@ static const char *mark_name(Mark mark) {
   return mark == MARK_MANUAL ? "manual" : mark == MARK_AUTOMATIC ? "automatic" : "";
 }
 
-/* Says why packages chosen by hand cannot be told apart. */
+/* Says why manually installed packages cannot be told apart. */
 static void explain_unknown_marks(const App *app) {
-  const char *problem = "cannot tell which system or Home Manager packages were chosen by hand";
+  const char *problem = "cannot tell which system or Home Manager packages were manually installed";
   if (!*app->config.flake) ui_error("%s: no system configuration; set it with: n$ config --flake FLAKE", problem);
   else ui_error("%s: %s could not be read, or does not cover this computer", problem, app->config.flake);
 }
@@ -238,7 +238,7 @@ static void print_list(Rows *rows, const Arrangement *arrangement, const App *ap
     bool grouped = arrangement->by_set || arrangement->by_source;
     if (app->ui.terminal && grouped && (i == 0 || compare_group(&items[i - 1], &items[i]) != 0))
       add_group_heading(table, &items[i], items + rows->count);
-    /* On a terminal, a star marks what was chosen by hand. */
+    /* On a terminal, a star marks what was manually installed. */
     const char *mark = row->mark;
     if (app->ui.terminal && strcmp(mark, "manual") == 0) mark = "*";
     if (app->ui.terminal && strcmp(mark, "automatic") == 0) mark = "";
@@ -928,7 +928,7 @@ int command_info(const App *app, int argc, char **argv) {
   const Package *package = find_exact(&installed, &paths, name);
   Mark mark = package ? package->mark : MARK_UNKNOWN;
   if (!installed.failed)
-    add_field(table, "installed", !package ? "no" : mark == MARK_MANUAL ? "yes, by hand"
+    add_field(table, "installed", !package ? "no" : mark == MARK_MANUAL ? "yes, manual"
                                   : mark == MARK_AUTOMATIC ? "yes, automatic" : "yes");
   if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
   if (package && !add_installed_fields(table, app, &installed, package, name)) code = ERROR;

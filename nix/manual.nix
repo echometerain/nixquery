@@ -1,4 +1,4 @@
-# The packages of a system configuration flake: which ones were chosen by hand, and where
+# The packages of a system configuration flake: which ones are manually installed, and where
 # each one comes from. Rows:
 #   manual <name> <pname>
 #   from <name> <pname> <flake input> <package set>      (either may be empty: unknown)

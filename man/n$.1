@@ -18,7 +18,7 @@ It writes only its own cache and settings.
 .TP
 .BR "n$ list" " [" \-\-manual "] [" \-\-deps "] [" \-\-size "] [" \-\-set "] [" \-\-source "] [\fIPATTERN\fR]"
 List the installed packages.
-Those chosen by hand are marked
+Manually installed ones are marked
 .BR * .
 .I PATTERN
 is a part of the name, or a glob if it contains
@@ -27,7 +27,7 @@ Case is ignored.
 .RS
 .TP
 .B \-\-manual
-Only packages chosen by hand.
+Only manually installed packages.
 .TP
 .B \-\-deps
 Also the packages that these need. Has no effect with
@@ -53,7 +53,7 @@ Group by source: a flake input other than nixpkgs, else
 can be combined.
 The size is that of the package itself, without what it needs.
 .IP
-After a rebuild, reading which packages were chosen by hand takes a few seconds, once.
+After a rebuild, reading which packages were manually installed takes a few seconds, once.
 The NixOS and Home Manager modules do this in the background.
 .TP
 .BR "n$ search" " [" \-\-all "] [" \-\-limit " \fIN\fR] [" \-\-update "] \fIWORD\fR..."
@@ -147,7 +147,7 @@ restores the default.
 .RS
 .TP
 .BI \-\-flake " FLAKE"
-The system configuration, used to tell which packages were chosen by hand and to
+The system configuration, used to tell which packages were manually installed and to
 find the packages of its flake inputs.
 Default: the first of
 .IR /etc/nixos ", " /etc/nix\-darwin " and " ~/.config/home\-manager
@@ -180,7 +180,7 @@ config	name, value, \fBdefault\fR / empty
 .PP
 The third field of
 .B list
-is empty if it is not known whether the package was chosen by hand.
+is empty if it is not known whether the package was manually installed.
 In
 .BR deps " and " used\-by ,
 .B dependency
@@ -234,7 +234,7 @@ Programs enabled with an option, such as
 count as automatic, because a NixOS or Home Manager module adds the package.
 .PP
 System configurations that are not flakes are not read, so for them it is not known
-which system packages were chosen by hand.
+which system packages were manually installed.
 .PP
 Files of packages that are not installed cannot be found; use
 .BR nix\-locate (1).

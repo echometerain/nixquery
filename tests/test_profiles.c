@@ -61,7 +61,7 @@ static void test_nothing_known(void) {
   CHECK(!find(&all, "home-manager-path", "") && !find(&all, "env-manifest.nix", "") &&
         !find(&all, "user-environment", ""));
 
-  /* In the system profile and chosen with nix profile: one package, manual. */
+  /* In the system profile and installed with nix profile: one package, manual. */
   size_t cowsays = 0;
   for (size_t i = 0; i < all.count; i++) cowsays += strcmp(all.items[i].pname, "cowsay") == 0;
   const Package *cowsay = find(&all, "cowsay", "3.8.4");

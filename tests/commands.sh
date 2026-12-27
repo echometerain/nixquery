@@ -187,7 +187,7 @@ run path nosuch
 is "path: not installed" "$out$code" 1
 has_text "path: not installed, message" "$err" "nosuch"
 run path firefox
-is "path: the attribute, chosen by hand" "$out" "$NIX_STORE_DIR/${hash}20-firefox-163.0"
+is "path: the attribute, manually installed" "$out" "$NIX_STORE_DIR/${hash}20-firefox-163.0"
 has_text "path: names the other" "$err" "${hash}13-firefox-162.0.1"
 is "path: exit code" "$code" 0
 run path gnome-calculator
@@ -475,7 +475,7 @@ homepage${t}https://example.org/ripgrep
 licence${t}Unlicense OR MIT
 command${t}rg
 from${t}nixpkgs
-installed${t}yes, by hand
+installed${t}yes, manual
 binary${t}rg
 path${t}$NIX_STORE_DIR/${hash}12-ripgrep-15.2.0
 size${t}12582912
@@ -486,7 +486,7 @@ is "info: another version is installed" "$out" "name${t}firefox
 version${t}164.0
 description${t}Web browser
 from${t}nixpkgs
-installed${t}yes, by hand
+installed${t}yes, manual
 installed version${t}163.0
 hidden binary${t}firefox
 version in use${t}162.0.1

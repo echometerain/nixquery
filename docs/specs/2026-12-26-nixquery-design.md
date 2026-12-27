@@ -12,7 +12,7 @@ text files in its cache, and its settings, written by `n$ config`.
 
 ## Goals
 
-- List what is installed, and what was chosen by hand.
+- List what is installed, and what was manually installed.
 - Search all of nixpkgs in well under a second, offline.
 - Find which installed package provides a command or a desktop entry.
 - Show a package's details and dependencies.
@@ -34,7 +34,7 @@ text files in its cache, and its settings, written by `n$ config`.
 | Command | Purpose |
 |---|---|
 | `n$ list [PATTERN]` | List installed packages |
-| `n$ list --manual` | Only packages chosen by hand |
+| `n$ list --manual` | Only manually installed packages |
 | `n$ list --deps` | Include dependencies |
 | `n$ search WORD...` | Search all available packages |
 | `n$ info PACKAGE` | Show a package's details |
@@ -72,7 +72,7 @@ lose them. Relative paths are stored as absolute ones. A value is checked with
 ### list
 
 "Installed" means every package in an active profile, whether or not it was
-chosen by hand. On a terminal, packages chosen by hand are marked `*`; when piped, the
+manually installed. On a terminal, manually installed packages are marked `*`; when piped, the
 third column is `manual` or `automatic`.
 Outputs of one package (`jq-bin`, `jq-man`) are merged into one line.
 
@@ -210,10 +210,10 @@ $ "$(n$ path firefox)/bin/firefox"
 - Only the path is written to stdout. If the package is not installed, nothing is
   written there, an error goes to stderr, and the exit code is 1.
 - If several installed packages match, it prefers an exact attribute name, then a
-  package chosen by hand, then the first profile in the order below, then the first
+  manually installed package, then the first profile in the order below, then the first
   store path alphabetically. A note on stderr says which one was used and what the
   others were. Until `n$ list` has run once, which system and Home Manager packages were
-  chosen by hand is not known, so that step only recognises `nix profile` ones.
+  manually installed is not known, so that step only recognises `nix profile` ones.
 - For a package split into outputs, it prints the one containing `bin`, else the
   main one. `--output man` selects another.
 - It works without a package list, though then only names shown by `n$ list` are
@@ -225,7 +225,7 @@ that.
 ### info, deps, used-by
 
 `info` prints name, version, description, homepage, licence, main command, where
-it comes from (nixpkgs or a flake input), whether it is installed and by hand,
+it comes from (nixpkgs or a flake input), whether it is installed, and manually,
 and the installed version if it differs. It asks Nix directly (about 0.6 s), so
 this data is not stored.
 
@@ -279,7 +279,7 @@ source's hash if there are uncommitted changes.
 |---|---|---|---|
 | `packages.tsv` | nixpkgs setting, revision | available packages: attribute, pname, version, description | `search` |
 | `inputs.tsv` | configuration flake, hash of its `flake.lock` | packages of flake inputs, and their store paths | `search` |
-| `installed.tsv` | configuration flake, resolved profiles | installed packages: origin, mark, flake input, package set, size, pname, version, store paths; and what is chosen by hand | `list`, also after a rebuild |
+| `installed.tsv` | configuration flake, resolved profiles | installed packages: origin, mark, flake input, package set, size, pname, version, store paths; and what is manually installed | `list`, also after a rebuild |
 
 The installed list is separate from the package list: `list` and `has` read only the first,
 so a download never changes what they print. `search`, `info`, `path`, `deps` and `used-by`
@@ -343,7 +343,7 @@ erased at the end. It shows real progress: bytes downloaded and unpacked, packag
 `nix search -v`, and `builtins.trace` messages from our own expressions. Only the total for
 `nix search` is an estimate, because Nix does not say it.
 
-Reading which packages were chosen by hand shows the elapsed time instead of a bar:
+Reading which packages were manually installed shows the elapsed time instead of a bar:
 `| Reading the configuration… 2 s`. Nearly all of that time is one evaluation of the
 configuration, and Nix does not say how far it is.
 
@@ -351,7 +351,7 @@ configuration, and Nix does not say how far it is.
 
 Each one that exists is used, in this order. Duplicate targets are skipped.
 
-| Profile | Found on | Chosen by hand? |
+| Profile | Found on | Manually installed? |
 |---|---|---|
 | `/run/current-system/sw` | NixOS, nix-darwin | see "Manual packages" |
 | `/etc/profiles/per-user/$USER` | NixOS, nix-darwin | see "Manual packages" |
@@ -424,7 +424,7 @@ cannot answer for them.
 
 ### Keeping the installed list current
 
-Reading which packages were chosen by hand, and where they come from, takes about 3.5 s, so its result is kept in
+Reading which packages were manually installed, and where they come from, takes about 3.5 s, so its result is kept in
 `installed.tsv`. `list` compares the active profiles with that file, whatever changed them:
 
 | Change | What `list` does |
@@ -578,7 +578,7 @@ owner's steps.
 - **Other systems:** GitHub Actions builds the flake and runs `list`,
   `search`, `has` and `path` for real on Ubuntu (x86_64 and ARM) and macOS
   (Apple silicon). This needs the public repository.
-- **By hand, before a release:** NixOS, and nix-darwin if a machine is available.
+- **Tried manually, before a release:** NixOS, and nix-darwin if a machine is available.
 
 ## Done when
 
