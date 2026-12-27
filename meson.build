@@ -20,11 +20,12 @@ deps = [
 lib = static_library('nixquery',
   'src/str.c',
   'src/store_path.c',
+  'src/db.c',
   dependencies: deps)
 
 n = executable('n$', 'src/main.c', link_with: lib, dependencies: deps, install: true)
 
-foreach name : ['store_path']
+foreach name : ['store_path', 'db']
   test(name, executable('test_' + name, 'tests/test_' + name + '.c',
     include_directories: 'src', link_with: lib, dependencies: deps))
 endforeach
