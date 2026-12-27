@@ -4,7 +4,7 @@ self:
 let cfg = config.programs.nixquery;
 in {
   options.programs.nixquery = {
-    enable = lib.mkEnableOption "n$, which lists, searches and explains Nix packages";
+    enable = lib.mkEnableOption "n$: Blazingly fast 🚀 Nix package search";
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;

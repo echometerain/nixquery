@@ -51,7 +51,7 @@ stdenv.mkDerivation {
   doCheck = true;
 
   meta = {
-    description = "Blazingly fast 🚀 Nix package search";
+    description = "Command-line tool to list, search and inspect Nix packages";
     homepage = "https://github.com/echometerain/nixquery";
     license = lib.licenses.mit;
     maintainers = [

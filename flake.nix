@@ -1,5 +1,5 @@
 {
-  description = "Answers the questions apt list, apt search and apt-cache answer, for Nix";
+  description = "Blazingly fast 🚀 Nix package search";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
