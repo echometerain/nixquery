@@ -56,14 +56,14 @@ let
   chosen = option: builtins.concatMap (d: map (package: { inherit package; manual = !automatic (toString d.file); })
     (builtins.filter c.isPackage d.value)) (option.definitionsWithLocations or [ ]);
   describe = { package, manual }: let names = [ (c.plain (package.name or "")) (nameOf package) ]; in
-    c.step ((if manual then c.row ([ "manual" ] ++ names) else "")
-      + c.row ([ "from" ] ++ names ++ [ (inputOf package) (setOf package) ]));
+    (if manual then c.row ([ "manual" ] ++ names) else "")
+      + c.row ([ "from" ] ++ names ++ [ (inputOf package) (setOf package) ]);
 
   systemOption = opts.environment.systemPackages or null;
   homeOption = homeOpts.home.packages or null;
   packages = (if systemOption == null then [ ] else chosen systemOption)
     ++ (if userOpts ? packages then chosen userOpts.packages else [ ])
     ++ (if homeOption == null then [ ] else chosen homeOption);
-in c.steps (builtins.length packages) (builtins.concatStringsSep "" (map describe packages)
+in builtins.concatStringsSep "" (map describe packages)
   + (if systemOption == null then "" else c.row [ "known" "system" ])
-  + (if homeOption == null then "" else c.row [ "known" "home" ]))
+  + (if homeOption == null then "" else c.row [ "known" "home" ])

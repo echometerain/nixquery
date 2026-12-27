@@ -14,6 +14,10 @@ static void add_line(const char *line, void *context) {
   buffer_add(context, "|", 1);
 }
 
+static void count_tick(void *context) {
+  ++*(int *)context;
+}
+
 int main(void) {
   RunResult r = shell("echo out; echo problem >&2; exit 3");
   CHECK(r.status == 3);
@@ -28,10 +32,16 @@ int main(void) {
   /* Lines are passed on whole, however they are written. */
   Buffer lines = {0};
   r = run_watched((char *[]){"sh", "-c", "printf 'one\\ntw' >&2; sleep 0.1; printf 'o\\n\\nrest' >&2", NULL},
-                  &(Watcher){add_line, &lines});
+                  &(Watcher){.line = add_line, .context = &lines});
   CHECK_STR(lines.text, "one|two||");
   CHECK_STR(r.error, "one\ntwo\n\nrest");
   free(lines.text);
+  run_result_free(&r);
+
+  /* A silent program does not stop the ticks. */
+  int ticks = 0;
+  r = run_watched((char *[]){"sleep", "0.55", NULL}, &(Watcher){.tick = count_tick, .context = &ticks});
+  CHECK(r.status == 0 && ticks >= 2 && ticks <= 8);
   run_result_free(&r);
 
   /* Programs must not wait for the user's input. */

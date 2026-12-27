@@ -34,6 +34,28 @@ static void check_table(Ui ui, const char *expected) {
   CHECK_STR(actual, expected);
 }
 
+/* Shows a spinner that started some time ago, with stderr going to a file, and compares it. */
+static void check_spinner(long age, const char *expected) {
+  fflush(stderr);
+  int saved = dup(STDERR_FILENO);
+  FILE *file = tmpfile();
+  dup2(fileno(file), STDERR_FILENO);
+  Spinner spinner = spinner_start("Waiting…");
+  spinner.started -= age;
+  spinner_tick(&spinner);
+  spinner_tick(&spinner); /* too soon to show anything new */
+  spinner_end(&spinner);
+  fflush(stderr);
+  dup2(saved, STDERR_FILENO);
+  close(saved);
+
+  char actual[1000];
+  rewind(file);
+  actual[fread(actual, 1, sizeof actual - 1, file)] = '\0';
+  fclose(file);
+  CHECK_STR(actual, expected);
+}
+
 static void check_size(long long bytes, const char *expected) {
   char *size = ui_size(bytes);
   CHECK_STR(size, expected);
@@ -60,7 +82,10 @@ int main(void) {
   check_table((Ui){.terminal = false, .width = 12},
               "naïve\t1.0\tmanual\tA long description\njq\t1.8.2\t\tShort\nx\t\t\n");
 
+  unsetenv("NIXQUERY_TTY");
+  check_spinner(2100, "");
   setenv("NIXQUERY_TTY", "1", 1);
+  check_spinner(2110, "\r| Waiting… 0 s\r/ Waiting… 2 s\r\033[K");
   setenv("COLUMNS", "33", 1);
   unsetenv("NO_COLOR");
   Ui ui = ui_start();

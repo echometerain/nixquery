@@ -339,6 +339,10 @@ erased at the end. It shows real progress: bytes downloaded and unpacked, packag
 `nix search -v`, and `builtins.trace` messages from our own expressions. Only the total for
 `nix search` is an estimate, because Nix does not say it.
 
+Reading which packages were chosen by hand shows the elapsed time instead of a bar:
+`| Reading the configuration… 2 s`. Nearly all of that time is one evaluation of the
+configuration, and Nix does not say how far it is.
+
 ### Profiles
 
 Each one that exists is used, in this order. Duplicate targets are skipped.

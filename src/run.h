@@ -11,9 +11,10 @@ typedef struct {
   char *out, *error;
 } RunResult;
 
-/* Is given each line that a program writes to stderr, as soon as it does. */
+/* Follows a program while it runs. Either function may be NULL. */
 typedef struct {
-  void (*line)(const char *line, void *context);
+  void (*line)(const char *line, void *context); /* given each line on stderr, as soon as it is written */
+  void (*tick)(void *context);                   /* called about every 0.1 s */
   void *context;
 } Watcher;
 

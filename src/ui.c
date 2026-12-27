@@ -5,11 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "str.h"
 
-enum { GAP = 3, INDENT = 2, BAR_WIDTH = 30 };
+enum { GAP = 3, INDENT = 2, BAR_WIDTH = 30, SPINNER_STEP = 100 /* ms */ };
 
 static bool is_set(const char *variable) {
   const char *value = getenv(variable);
@@ -66,9 +67,12 @@ void ui_hint(const Ui *ui, const char *format, ...) {
   va_end(args);
 }
 
+static bool error_terminal(void) {
+  return isatty(STDERR_FILENO) || is_set("NIXQUERY_TTY");
+}
+
 Progress progress_start(const char *label) {
-  bool terminal = isatty(STDERR_FILENO) || is_set("NIXQUERY_TTY");
-  Progress progress = {.label = terminal ? label : NULL, .percent = -1};
+  Progress progress = {.label = error_terminal() ? label : NULL, .percent = -1};
   progress_set(&progress, 0);
   return progress;
 }
@@ -85,6 +89,30 @@ void progress_set(Progress *progress, double done) {
 void progress_end(Progress *progress) {
   if (progress->label && progress->percent >= 0) fputs("\r\033[K", stderr);
   progress->percent = -1;
+}
+
+static long now(void) {
+  struct timespec time;
+  clock_gettime(CLOCK_MONOTONIC, &time);
+  return (long)time.tv_sec * 1000 + time.tv_nsec / 1000000;
+}
+
+Spinner spinner_start(const char *label) {
+  Spinner spinner = {.label = error_terminal() ? label : NULL, .started = now(), .shown = -1};
+  spinner_tick(&spinner);
+  return spinner;
+}
+
+void spinner_tick(Spinner *spinner) {
+  long passed = now() - spinner->started, step = passed / SPINNER_STEP;
+  if (!spinner->label || step == spinner->shown) return;
+  spinner->shown = step;
+  fprintf(stderr, "\r%c %s %ld s", "|/-\\"[step % 4], spinner->label, passed / 1000);
+}
+
+void spinner_end(Spinner *spinner) {
+  if (spinner->label && spinner->shown >= 0) fputs("\r\033[K", stderr);
+  spinner->shown = -1;
 }
 
 /* Whether a byte starts a UTF-8 character, rather than continuing one. */

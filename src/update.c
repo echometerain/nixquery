@@ -38,6 +38,10 @@ static void count_step(const char *line, void *context) {
   progress_set(part->progress, part->start + (part->end - part->start) * done);
 }
 
+static void tick_spinner(void *context) {
+  spinner_tick(context);
+}
+
 /* ---- Available packages ---- */
 
 /* The version of the running NixOS, or NULL. */
@@ -109,7 +113,7 @@ static char *read_packages(const char *nixpkgs) {
   Part part = {.progress = &progress, .end = SEARCH_SHARE, .total = SEARCH_STEPS};
   RunResult result = run_watched((char *[]){"nix", "--extra-experimental-features", "nix-command flakes", "search",
                                             "-v", "--json", "--no-write-lock-file", (char *)nixpkgs, "^", NULL},
-                                 &(Watcher){count_step, &part});
+                                 &(Watcher){.line = count_step, .context = &part});
   char *reason = result.status == 0 ? NULL : run_nix_error(&result);
   yyjson_doc *json = reason ? NULL : yyjson_read(result.out, strlen(result.out), 0);
   yyjson_val *packages = yyjson_doc_get_root(json);
@@ -222,7 +226,7 @@ void update_packages(const Config *config, bool forced) {
   if (read_inputs) {
     Progress progress = progress_start("flake inputs");
     Part part = {.progress = &progress, .end = 1};
-    char *problem = NULL, *rows = run_nix_file_finish(&inputs, &(Watcher){count_step, &part}, &problem);
+    char *problem = NULL, *rows = run_nix_file_finish(&inputs, &(Watcher){.line = count_step, .context = &part}, &problem);
     progress_end(&progress);
     if (rows) {
       cache_write(INPUTS_FILE, key, rows);
@@ -257,11 +261,11 @@ static char *read_manual(const char *flake) {
   if (!*flake) return str_copy("");
   char *host = host_name(), *user = user_name(), *problem = NULL;
   NixArg args[] = {{"flake", flake}, {"host", host}, {"user", user}};
-  Progress progress = progress_start("installed index");
-  Part part = {.progress = &progress, .end = 1};
+  /* Nearly all of the time goes into evaluating the configuration, and Nix does not say how far it is. */
+  Spinner spinner = spinner_start("Reading the configuration…");
   Running running = run_nix_file_start("manual.nix", args, 3);
-  char *rows = run_nix_file_finish(&running, &(Watcher){count_step, &part}, &problem);
-  progress_end(&progress);
+  char *rows = run_nix_file_finish(&running, &(Watcher){.tick = tick_spinner, .context = &spinner}, &problem);
+  spinner_end(&spinner);
   if (!rows) ui_warn("cannot read %s: %s", flake, problem);
   free(problem);
   free(host);

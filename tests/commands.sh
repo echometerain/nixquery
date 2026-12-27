@@ -221,9 +221,11 @@ rm -r "$cache"
 run_tty search cowsay
 has_text "progress: search index" "$err" "[##############################] 100% search index"
 has_text "progress: flake inputs" "$err" "100% flake inputs"
+has_text "progress: erased" "$err" "100% flake inputs$(printf '\r\033[K')"
 run_tty list cowsay
-has_text "progress: installed index" "$err" "[###############---------------]  50% installed index"
-has_text "progress: erased" "$err" "100% installed index$(printf '\r\033[K')"
+has_text "progress: installed index" "$err" "| Reading the configuration… 0 s"
+is "progress: no bar for the installed index" "$(printf '%s' "$err" | grep -c '%')" 0
+has_text "progress: spinner erased" "$err" " s$(printf '\r\033[K')"
 
 section "path by attribute"
 run path 'tools#calc'

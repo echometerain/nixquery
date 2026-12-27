@@ -13,7 +13,7 @@
 
 #include "str.h"
 
-enum { NOT_FOUND = 127, READ_SIZE = 65536 };
+enum { NOT_FOUND = 127, READ_SIZE = 65536, TICK = 100 /* ms */ };
 
 /* Reads what is available. False at the end of the stream. */
 static bool read_some(Buffer *buffer, int file) {
@@ -71,12 +71,15 @@ static RunResult finish(const Running *running, const Watcher *watcher) {
   Buffer buffers[2] = {{0}, {0}};
   struct pollfd files[2] = {{.fd = running->out, .events = POLLIN}, {.fd = running->error, .events = POLLIN}};
   size_t seen = 0;
+  bool ticks = watcher && watcher->tick;
   while (files[0].fd >= 0 || files[1].fd >= 0) {
-    if (poll(files, 2, -1) < 0) continue;
+    int ready = poll(files, 2, ticks ? TICK : -1);
+    if (ticks) watcher->tick(watcher->context);
+    if (ready <= 0) continue;
     for (int i = 0; i < 2; i++) {
       if (files[i].fd < 0 || !files[i].revents) continue;
       bool more = read_some(&buffers[i], files[i].fd);
-      if (watcher && i == 1) watch(watcher, &buffers[i], &seen);
+      if (watcher && watcher->line && i == 1) watch(watcher, &buffers[i], &seen);
       if (more) continue;
       close(files[i].fd);
       files[i].fd = -1;

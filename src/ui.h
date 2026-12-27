@@ -24,6 +24,16 @@ Progress progress_start(const char *label);
 void progress_set(Progress *progress, double done); /* 0 to 1; never goes back */
 void progress_end(Progress *progress); /* also before a message; progress_set shows it again */
 
+/* The same for work that cannot say how far it is: shows how long it has taken. */
+typedef struct {
+  const char *label; /* NULL: not on a terminal */
+  long started;      /* in milliseconds */
+  long shown;        /* the step of the animation; -1 if nothing is shown */
+} Spinner;
+Spinner spinner_start(const char *label);
+void spinner_tick(Spinner *spinner); /* call it often */
+void spinner_end(Spinner *spinner);  /* also before a message */
+
 /* Aligned columns on a terminal; tab-separated fields when piped. */
 typedef struct Table Table;
 Table *table_new(size_t columns);
