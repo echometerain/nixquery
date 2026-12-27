@@ -1,0 +1,37 @@
+#!/bin/sh
+# Stands in for nix-store: answers from the files made by fake-store.sh.
+[ -n "${STUB_LOG:-}" ] && echo "nix-store $*" >> "$STUB_LOG"
+store=$NIX_STORE_DIR refs=$NIX_STORE_DIR/.refs query= remote=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --store) remote=1 refs=$store/.refs-remote; shift ;;
+    --option) shift 2 ;;
+    -q) ;;
+    -qR) query=--requisites ;;
+    --*) query=$1 ;;
+    *) break ;;
+  esac
+  shift
+done
+fail() { echo "error: path '$1' is not valid" >&2; exit 1; }
+closure() {
+  todo=$* seen=
+  while [ -n "$todo" ]; do
+    set -- $todo; one=$1; shift; todo=$*
+    case " $seen " in *" $one "*) continue ;; esac
+    seen="$seen $one"; todo="$todo $(cat "$refs/$one" | tr '\n' ' ')"
+    todo=$(echo $todo)
+  done
+  printf '%s\n' $seen
+}
+for path; do
+  name=${path##*/}
+  [ -e "$refs/$name" ] || fail "$path"
+  case $query in
+    --references) cat "$refs/$name" ;;
+    --referrers) for file in "$refs"/*; do grep -qxF -- "$name" "$file" && echo "${file##*/}"; done ;;
+    --requisites) closure "$name" ;;
+    *) echo "error: stub: unknown query" >&2; exit 1 ;;
+  esac
+done | sort -u | sed "s|^|$store/|"
+for path; do [ -e "$refs/${path##*/}" ] || exit 1; done

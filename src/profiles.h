@@ -1,0 +1,42 @@
+#ifndef PROFILES_H
+#define PROFILES_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "db.h"
+#include "str.h"
+
+typedef enum { MARK_UNKNOWN, MARK_AUTOMATIC, MARK_MANUAL } Mark;
+typedef enum { FROM_SYSTEM, FROM_HOME_MANAGER, FROM_USER, FROM_DEFAULT } Origin;
+
+typedef struct {
+  char *name; /* attribute if known, else pname */
+  char *pname, *version;
+  StrList paths; /* one per installed output */
+  Origin origin;
+  Mark mark;
+} Package;
+
+typedef struct {
+  Package *items; /* in the order of the profiles */
+  size_t count;
+  StrList profiles; /* resolved */
+  char *identity;   /* the resolved profiles, joined by ':' */
+  bool failed;      /* Nix could not be asked; the reason has been printed */
+} Installed;
+
+Installed installed_load(Db *db); /* db may be NULL: no attributes or marks */
+void installed_free(Installed *installed);
+
+/* The best match for an attribute or pname. others gets the store paths passed
+ * over, and may be NULL. */
+const Package *installed_find(const Installed *installed, const char *name, StrList *others);
+
+/* The package that has this store path, or NULL. */
+const Package *installed_owner(const Installed *installed, const char *store_path);
+
+/* nix-store -q OPTION PATHS. Prints an error and returns false on failure. */
+bool store_query(const char *option, const StrList *paths, StrList *result);
+
+#endif

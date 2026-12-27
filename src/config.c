@@ -19,6 +19,13 @@ static const char *home_folder(void) {
   return user ? user->pw_dir : "/";
 }
 
+char *user_name(void) {
+  const char *name = getenv("USER");
+  if (name && *name) return str_copy(name);
+  const struct passwd *user = getpwuid(getuid());
+  return str_copy(user ? user->pw_name : "");
+}
+
 char *user_folder(const char *variable, const char *fallback) {
   const char *folder = getenv(variable);
   if (folder && *folder == '/') return str_copy(folder);

@@ -16,6 +16,9 @@ void config_free(Config *config);
 char *config_absolute(const char *flake);
 
 /* A base folder, such as ("XDG_CACHE_HOME", ".cache"). */
+/* $USER, or the name of the user running this. */
+char *user_name(void);
+
 char *user_folder(const char *variable, const char *fallback);
 bool folder_create(const char *folder); /* with its parents */
 
