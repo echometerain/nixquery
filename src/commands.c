@@ -874,7 +874,7 @@ static void add_size(Table *table, const App *app, const char *field, long long 
 static bool add_installed_fields(Table *table, const App *app, const Installed *installed, const Package *package,
                                  const char *name) {
   StrList providers = {0}; /* of its files: this package, or those that hide it */
-  add_files(table, app, installed, package, "bin", NULL, "binary", &providers);
+  add_files(table, app, installed, package, "bin", NULL, "binaries", &providers);
   add_files(table, app, installed, package, DESKTOP_FOLDER, DESKTOP_SUFFIX, "desktop entry", &providers);
   for (size_t i = 0; i < installed->count; i++) {
     const Package *other = &installed->items[i];
@@ -895,7 +895,7 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
     StoreName own = store_name_parse(package->paths.items[0]);
     Rows rows = {0};
     rows_add_others(&rows, installed, &needed, &own);
-    add_row_values(table, app, "dependency", &rows, "deps", name);
+    add_row_values(table, app, "depends on", &rows, "deps", name);
     store_name_free(&own);
   }
   list_free(&closure);

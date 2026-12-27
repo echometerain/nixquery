@@ -239,11 +239,11 @@ For an installed package it also prints:
 
 | Field | Meaning |
 |---|---|
-| `binary`, `desktop entry` | the files it exposes; `hidden binary` and `hidden desktop entry` if another package's copy is used |
+| `binaries`, `desktop entry` | the files it exposes; `hidden binaries` and `hidden desktop entry` if another package's copy is used |
 | `hidden version`, `version in use` | other installed versions; the second if one of those provides the files instead |
 | `path` | the store path of each installed output |
 | `size`, `with dependencies` | of its own outputs, and of everything it needs |
-| `dependency` | as `deps` |
+| `depends on` | as `deps` |
 
 `dependent` is as `used-by`, and is also shown for a package that is only a dependency. When
 piped, a field with several values has one row for each. On a terminal they are joined, and only

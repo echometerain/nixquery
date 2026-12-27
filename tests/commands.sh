@@ -500,11 +500,11 @@ licence${t}Unlicense OR MIT
 command${t}rg
 from${t}nixpkgs
 installed${t}yes, manual
-binary${t}rg
+binaries${t}rg
 path${t}$NIX_STORE_DIR/${hash}12-ripgrep-15.2.0
 size${t}12582912
 with dependencies${t}30408704
-dependency${t}openssl 3.5.1"
+depends on${t}openssl 3.5.1"
 run info firefox
 is "info: another version is installed" "$out" "name${t}firefox
 version${t}164.0
@@ -512,7 +512,7 @@ description${t}Web browser
 from${t}nixpkgs
 installed${t}yes, manual
 installed version${t}163.0
-hidden binary${t}firefox
+hidden binaries${t}firefox
 version in use${t}162.0.1
 path${t}$NIX_STORE_DIR/${hash}20-firefox-163.0
 size${t}20971520
