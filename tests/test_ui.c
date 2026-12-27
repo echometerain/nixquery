@@ -1,0 +1,59 @@
+#include "ui.h"
+
+#include <stdlib.h>
+#include <unistd.h>
+
+#include "test.h"
+
+static void check_cut(const char *text, int width, const char *expected) {
+  char *cut = ui_cut(text, width);
+  CHECK_STR(cut, expected);
+  free(cut);
+}
+
+/* Prints a table into a file in place of stdout and compares it. */
+static void check_table(Ui ui, const char *expected) {
+  Table *table = table_new(3);
+  table_add(table, (const char *[]){"naïve", "1.0", "manual"}, "A long description");
+  table_add(table, (const char *[]){"jq", "1.8.2", ""}, "Short");
+  table_add(table, (const char *[]){"x", "", ""}, NULL);
+
+  fflush(stdout);
+  int saved = dup(STDOUT_FILENO);
+  FILE *file = tmpfile();
+  dup2(fileno(file), STDOUT_FILENO);
+  table_print(table, &ui);
+  fflush(stdout);
+  dup2(saved, STDOUT_FILENO);
+  close(saved);
+
+  char actual[1000];
+  rewind(file);
+  actual[fread(actual, 1, sizeof actual - 1, file)] = '\0';
+  fclose(file);
+  CHECK_STR(actual, expected);
+}
+
+int main(void) {
+  check_cut("naïve café", 6, "naïve…");
+  check_cut("naïve café", 10, "naïve café");
+  check_cut("naïve café", 9, "naïve ca…");
+  check_cut("日本語", 2, "日…");
+  check_cut("abc", 1, "…");
+  check_cut("abc", 0, "");
+  check_cut("", 5, "");
+
+  check_table((Ui){.terminal = true, .width = 12},
+              "naïve   1.0     manual\n  A long de…\njq      1.8.2\n  Short\nx\n");
+  check_table((Ui){.terminal = false, .width = 12},
+              "naïve\t1.0\tmanual\tA long description\njq\t1.8.2\t\tShort\nx\t\t\n");
+
+  setenv("NIXQUERY_TTY", "1", 1);
+  setenv("COLUMNS", "33", 1);
+  unsetenv("NO_COLOR");
+  Ui ui = ui_start();
+  CHECK(ui.terminal && ui.colour && ui.width == 33);
+  setenv("NO_COLOR", "1", 1);
+  CHECK(!ui_start().colour);
+  return TEST_RESULT();
+}

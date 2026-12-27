@@ -22,11 +22,14 @@ lib = static_library('nixquery',
   'src/store_path.c',
   'src/db.c',
   'src/match.c',
+  'src/run.c',
+  'src/ui.c',
+  'src/config.c',
   dependencies: deps)
 
 n = executable('n$', 'src/main.c', link_with: lib, dependencies: deps, install: true)
 
-foreach name : ['store_path', 'db', 'match']
+foreach name : ['store_path', 'db', 'match', 'run', 'ui', 'config']
   test(name, executable('test_' + name, 'tests/test_' + name + '.c',
     include_directories: 'src', link_with: lib, dependencies: deps))
 endforeach
