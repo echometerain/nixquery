@@ -267,6 +267,7 @@ unknown, up to three similar names are suggested, using the typo rule above.
 ### Output rules
 
 - On a terminal: aligned columns, colour, descriptions cut to the window width.
+  Versions are dim in `list` and in the package lists of `info`.
   `NO_COLOR` is respected.
 - When piped: one line per result, tab-separated, no colour, nothing cut and no
   hints. Columns are documented in the man page and only ever added at the end.

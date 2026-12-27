@@ -120,14 +120,25 @@ static bool starts_character(char c) {
   return ((unsigned char)c & 0xC0) != 0x80;
 }
 
-static int character_count(const char *text) {
+int ui_width(const char *text) {
   int count = 0;
-  for (; *text; text++) count += starts_character(*text);
+  while (*text) {
+    if (*text == '\033') { /* a colour code, such as "\033[2m" */
+      text += strcspn(text, "m");
+      if (*text) text++;
+    } else {
+      count += starts_character(*text++);
+    }
+  }
   return count;
 }
 
+char *ui_dim(const Ui *ui, const char *text) {
+  return ui->colour && *text ? str_format("\033[2m%s\033[0m", text) : str_copy(text);
+}
+
 char *ui_cut(const char *text, int width) {
-  if (character_count(text) <= width) return str_copy(text);
+  if (ui_width(text) <= width) return str_copy(text);
   if (width <= 0) return str_copy("");
   const char *end = text;
   for (int seen = 0; *end; end++)
@@ -196,7 +207,7 @@ static void print_aligned(const Table *table, size_t row, const int *widths, con
       printf("%*s%s%s%s", spaces, "", bold ? "\033[1m" : "", cells[i], bold ? "\033[0m" : "");
       spaces = 0;
     }
-    if (widths[i]) spaces += widths[i] - character_count(cells[i]) + GAP;
+    if (widths[i]) spaces += widths[i] - ui_width(cells[i]) + GAP;
   }
   putchar('\n');
   if (!*table->details.items[row]) return;
@@ -209,7 +220,7 @@ void table_print(Table *table, const Ui *ui) {
   int *widths = mem_resize(NULL, table->columns, sizeof *widths);
   for (size_t i = 0; i < table->columns; i++) widths[i] = 0;
   for (size_t i = 0; ui->terminal && i < table->cells.count; i++) {
-    int count = character_count(table->cells.items[i]);
+    int count = ui_width(table->cells.items[i]);
     int *width = &widths[i % table->columns];
     if (count > *width) *width = count;
   }

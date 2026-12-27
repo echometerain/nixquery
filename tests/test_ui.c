@@ -63,6 +63,13 @@ static void check_size(long long bytes, const char *expected) {
 }
 
 int main(void) {
+  char *dimmed = ui_dim(&(Ui){.terminal = true, .colour = true}, "1.0"), *plain = ui_dim(&(Ui){.terminal = true}, "1.0");
+  CHECK_STR(dimmed, "\033[2m1.0\033[0m");
+  CHECK_STR(plain, "1.0");
+  CHECK(ui_width(dimmed) == 3 && ui_width("naïve") == 5);
+  free(dimmed);
+  free(plain);
+
   check_size(0, "0 B");
   check_size(1023, "1023 B");
   check_size(1024, "1.0 KiB");

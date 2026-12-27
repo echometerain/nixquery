@@ -277,8 +277,10 @@ static void print_list(Rows *rows, const Arrangement *arrangement, const App *ap
     if (app->ui.terminal && strcmp(mark, "manual") == 0) mark = "*";
     if (app->ui.terminal && strcmp(mark, "automatic") == 0) mark = "";
     char *size = app->ui.terminal ? ui_size(row->size) : str_format("%lld", row->size);
-    table_add(table, (const char *[]){row->name, row->version, mark, size, row->set ? row->set : "",
+    char *version = ui_dim(&app->ui, row->version);
+    table_add(table, (const char *[]){row->name, version, mark, size, row->set ? row->set : "",
                                       row->source ? row->source : "", row->hidden ? "hidden" : ""}, NULL);
+    free(version);
     free(size);
   }
   table_print(table, &app->ui);
@@ -838,7 +840,7 @@ static void add_values(Table *table, const App *app, const char *field, const St
   char *line = str_copy("");
   for (size_t i = 0; i < count; i++) {
     const char *comma = i + 1 < values->count ? "," : "";
-    if (*line && strlen(line) + 1 + strlen(values->items[i]) + strlen(comma) > width) {
+    if (*line && (size_t)(ui_width(line) + 1 + ui_width(values->items[i]) + ui_width(comma)) > width) {
       add_field(table, field, line);
       field = "";
       *line = '\0';
@@ -863,9 +865,10 @@ static void add_row_values(Table *table, const App *app, const char *field, Rows
   StrList values = {0};
   for (size_t i = 0; i < rows->count; i++) {
     Row *row = &rows->items[i];
-    char *version = version_with_outputs(row);
-    char *value = str_format("%s%s%s", row->name, *version ? " " : "", version);
+    char *version = version_with_outputs(row), *dimmed = ui_dim(&app->ui, version);
+    char *value = str_format("%s%s%s", row->name, *version ? " " : "", dimmed);
     free(version);
+    free(dimmed);
     list_add(&values, value);
     free(value);
   }

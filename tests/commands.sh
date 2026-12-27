@@ -109,6 +109,12 @@ run_tty list 'c*'
 is "list on a terminal" "$out" "coreutils-full   9.12         14.0 MiB          system
 cowsay           3.8.4    *   16.0 MiB          system
 curl             8.17.0   *   25.0 MiB   pkgs   system"
+esc=$(printf '\033')
+colour_tty() { unset NO_COLOR; run_tty "$@"; export NO_COLOR=1; }
+colour_tty list 'c*'
+is "list: versions are dim, and still aligned" "$out" "${esc}[1mcoreutils-full${esc}[0m   ${esc}[2m9.12${esc}[0m         14.0 MiB          system
+${esc}[1mcowsay${esc}[0m           ${esc}[2m3.8.4${esc}[0m    *   16.0 MiB          system
+${esc}[1mcurl${esc}[0m             ${esc}[2m8.17.0${esc}[0m   *   25.0 MiB   pkgs   system"
 run list ripgrep
 is "list: size, set and source" "$out" "ripgrep${t}15.2.0${t}manual${t}12582912${t}pkgs${t}system${t}"
 run list jq
@@ -508,6 +514,14 @@ depends on${t}openssl 3.5.1"
 run info curl
 has_text "info: outputs" "$out" "depends on${t}openssl 3.0.18 (bin)
 depends on${t}openssl 3.5.1 (bin, out)"
+export COLUMNS=100
+run_tty info curl
+plain=$out
+has_text "info: dependencies on a terminal" "$plain" "openssl 3.0.18 (bin), openssl"
+colour_tty info curl
+export COLUMNS=60
+has_text "info: versions are dim" "$out" "openssl ${esc}[2m3.0.18 (bin)${esc}[0m, openssl"
+is "info: colour changes nothing else" "$(printf '%s' "$out" | sed "s/$esc\[[0-9]*m//g")" "$plain"
 run info firefox
 is "info: another version is installed" "$out" "name${t}firefox
 version${t}164.0

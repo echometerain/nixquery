@@ -42,6 +42,8 @@ void table_heading(Table *table, const char *text); /* above the rows added next
 void table_print(Table *table, const Ui *ui); /* prints and frees */
 
 char *ui_size(long long bytes); /* such as "4.9 MiB" */
+char *ui_dim(const Ui *ui, const char *text); /* less bright, if colour is used */
+int ui_width(const char *text);            /* in characters, without colour codes */
 char *ui_cut(const char *text, int width); /* by characters, ends with "…" if cut */
 
 #endif
