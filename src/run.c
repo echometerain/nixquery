@@ -39,6 +39,7 @@ static char *buffer_text(Buffer *buffer) {
 
 static void run_child(char *const argv[], const int out[2], const int error[2], bool allow_unfree) {
   int input = open("/dev/null", O_RDONLY);
+  if (input < 0) _exit(NOT_FOUND - 1);
   dup2(input, STDIN_FILENO);
   dup2(out[1], STDOUT_FILENO);
   dup2(error[1], STDERR_FILENO);

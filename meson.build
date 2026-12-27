@@ -7,7 +7,7 @@ project('nixquery', 'c',
 cc = meson.get_compiler('c')
 nix_dir = get_option('prefix') / get_option('datadir') / 'nixquery'
 add_project_arguments(
-  '-D_POSIX_C_SOURCE=200809L',
+  '-D_XOPEN_SOURCE=700', # POSIX 2008 with its XSI part, for realpath
   '-DNIXQUERY_VERSION="@0@"'.format(meson.project_version()),
   '-DNIXQUERY_NIX_DIR="@0@"'.format(nix_dir),
   language: 'c')
