@@ -581,6 +581,210 @@ int command_search(const App *app, int argc, char **argv) {
   return code;
 }
 
+/* ---- info, deps and used-by ---- */
+
+/* Says that there is no such package, with up to three similar names. */
+static void print_unknown(const char *name, Db *db) {
+  char *names = str_copy("");
+  Results similar = {0};
+  if (db) similar = find_packages(db, &(StrList){(char *[]){(char *)name}, 1}, true);
+  if (similar.count) qsort(similar.items, similar.count, sizeof *similar.items, compare_results);
+  for (size_t i = 0; i < similar.count && i < 3; i++) {
+    char *longer = str_format("%s%s%s", names, i ? ", " : "; similar names: ", similar.items[i].entry.attr);
+    free(names);
+    names = longer;
+  }
+  ui_error("no package \"%s\"%s", name, names);
+  results_free(&similar);
+  free(names);
+}
+
+/* Asks Nix about a package. Returns the rows of info.nix, or NULL with *code set
+ * after printing why not. */
+static char *query_info(const App *app, const char *name, int *code) {
+  NixArg args[] = {{"nixpkgs", app->config.nixpkgs}, {"flake", app->config.flake}, {"attr", name}};
+  char *problem = NULL;
+  char *rows = run_nix_file("info.nix", args, 3, &problem);
+  if (rows && *rows) return rows;
+  if (rows) {
+    Db *db = index_open(false);
+    print_unknown(name, db);
+    db_close(db);
+  } else {
+    ui_error("%s", problem);
+  }
+  *code = rows ? NOTHING : ERROR;
+  free(rows);
+  free(problem);
+  return NULL;
+}
+
+/* The installed package with one of these store paths, else the one with this name. */
+static const Package *find_exact(const Installed *installed, const StrList *paths, const char *name) {
+  for (size_t i = 0; i < paths->count; i++) {
+    const Package *package = installed_owner(installed, paths->items[i]);
+    if (package) return package;
+  }
+  const Package *package = installed_find(installed, name, NULL);
+  return package && strcmp(package->name, name) == 0 ? package : NULL;
+}
+
+static void add_field(Table *table, const char *name, const char *value) {
+  table_add(table, (const char *[]){name, value}, NULL);
+}
+
+int command_info(const App *app, int argc, char **argv) {
+  const char *name = only_argument(argc, argv, "package");
+  if (!name) return ERROR;
+  int code = FOUND;
+  char *rows = query_info(app, name, &code), *rest = rows;
+  if (!rows) return code;
+
+  Table *table = table_new(2);
+  StrList paths = {0};
+  const char *version = "";
+  add_field(table, "name", name);
+  for (char *row; (row = str_next(&rest, '\n'));) {
+    const char *field = str_next(&row, '\t');
+    if (!row) continue;
+    if (strcmp(field, "version") == 0) version = row;
+    if (strcmp(field, "path") == 0) list_add(&paths, row);
+    else add_field(table, field, row);
+  }
+  const char *input_end = strchr(name, '#');
+  char *from = input_end ? str_format("flake input %.*s", (int)(input_end - name), name) : str_copy("nixpkgs");
+  add_field(table, "from", from);
+  free(from);
+
+  bool outdated;
+  Installed installed = load_installed(app, &outdated);
+  const Package *package = find_exact(&installed, &paths, name);
+  Mark mark = package ? package->mark : MARK_UNKNOWN;
+  if (!installed.failed)
+    add_field(table, "installed", !package ? "no" : mark == MARK_MANUAL ? "yes, by hand"
+                                  : mark == MARK_AUTOMATIC ? "yes, automatic" : "yes");
+  if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
+  table_print(table, &app->ui);
+  hint_outdated(app, outdated);
+  installed_free(&installed);
+  list_free(&paths);
+  free(rows);
+  return code;
+}
+
+/* Adds each store path under the name it is known by, except own's (may be NULL). */
+static void rows_add_others(Rows *rows, const Installed *installed, const StrList *paths, const StoreName *own) {
+  for (size_t i = 0; i < paths->count; i++) {
+    const char *path = paths->items[i];
+    StoreName name = store_name_parse(path);
+    bool is_own = own && strcmp(name.pname, own->pname) == 0 && strcmp(name.version, own->version) == 0;
+    const Package *package = installed_owner(installed, path);
+    if (package && !is_own) rows_add(rows, package->name, package->version, "");
+    else if (!is_own && !is_part_of_profile(installed, path)) rows_add(rows, name.pname, name.version, "dependency");
+    store_name_free(&name);
+  }
+}
+
+/* The store paths of a package that is not installed, from info.nix. */
+static bool query_paths(const App *app, const char *name, StrList *paths, int *code) {
+  char *rows = query_info(app, name, code), *rest = rows;
+  for (char *row; rows && (row = str_next(&rest, '\n'));) {
+    const char *field = str_next(&row, '\t');
+    if (row && strcmp(field, "path") == 0) list_add(paths, row);
+  }
+  free(rows);
+  if (rows && paths->count == 0) {
+    ui_error("%s has no store path on this system", name);
+    *code = ERROR;
+  }
+  return paths->count > 0;
+}
+
+int command_deps(const App *app, int argc, char **argv) {
+  const char *name = only_argument(argc, argv, "package");
+  if (!name) return ERROR;
+  bool outdated;
+  int code = FOUND;
+  Installed installed = load_installed(app, &outdated);
+  const Package *package = installed_find(&installed, name, NULL);
+  StrList paths = {0}, needed = {0};
+  Rows rows = {0};
+  for (size_t i = 0; package && i < package->paths.count; i++) list_add(&paths, package->paths.items[i]);
+
+  if (installed.failed) code = ERROR;
+  else if (package) code = store_query("--references", &paths, &needed) ? FOUND : ERROR;
+  else if (query_paths(app, name, &paths, &code)) code = cache_query("--references", &paths, &needed) ? FOUND : ERROR;
+
+  if (code == FOUND) {
+    StoreName own = store_name_parse(paths.items[0]);
+    rows_add_others(&rows, &installed, &needed, &own);
+    store_name_free(&own);
+    if (rows.count == 0) {
+      ui_error("%s needs no other packages", name);
+      code = NOTHING;
+    }
+  }
+  rows_print(&rows, app);
+  hint_outdated(app, outdated);
+  list_free(&needed);
+  list_free(&paths);
+  installed_free(&installed);
+  return code;
+}
+
+/* The pname of the installed package, else what the index says, else the name itself. */
+static char *wanted_pname(const App *app, const Package *package, const char *name) {
+  if (package) return str_copy(package->pname);
+  bool outdated;
+  Db *db = open_index(app, false, &outdated);
+  char *key = str_format("pkg:%s", name);
+  char *value = db ? db_get(db, key) : NULL;
+  free(key);
+  db_close(db);
+  if (!value) return str_copy(name);
+  value[strcspn(value, "\t")] = '\0';
+  return value;
+}
+
+int command_used_by(const App *app, int argc, char **argv) {
+  const char *name = only_argument(argc, argv, "package");
+  if (!name) return ERROR;
+  bool outdated;
+  Installed installed = load_installed(app, &outdated);
+  const Package *package = installed_find(&installed, name, NULL);
+  char *pname = wanted_pname(app, package, name);
+  StrList closure = {0}, targets = {0}, referrers = {0}, users = {0};
+  bool succeeded = !installed.failed && store_query("--requisites", &installed.profiles, &closure);
+  list_sort(&closure);
+
+  /* Every output counts, also those that are only a dependency. */
+  for (size_t i = 0; i < closure.count; i++) {
+    StoreName found = store_name_parse(closure.items[i]);
+    if (strcmp(found.pname, pname) == 0 && (!package || strcmp(found.version, package->version) == 0))
+      list_add(&targets, closure.items[i]);
+    store_name_free(&found);
+  }
+  succeeded = succeeded && store_query("--referrers", &targets, &referrers);
+  for (size_t i = 0; i < referrers.count; i++)
+    if (list_has_sorted(&closure, referrers.items[i]) && !list_has_sorted(&targets, referrers.items[i]))
+      list_add(&users, referrers.items[i]);
+  Rows rows = {0};
+  rows_add_others(&rows, &installed, &users, NULL);
+
+  int code = !succeeded ? ERROR : rows.count ? FOUND : NOTHING;
+  if (code == NOTHING && targets.count) ui_error("no installed package needs %s", name);
+  else if (code == NOTHING) ui_error("nothing installed contains \"%s\"", name);
+  rows_print(&rows, app);
+  hint_outdated(app, outdated);
+  list_free(&users);
+  list_free(&referrers);
+  list_free(&targets);
+  list_free(&closure);
+  free(pname);
+  installed_free(&installed);
+  return code;
+}
+
 /* ---- update ---- */
 
 int command_update(const App *app, int argc, char **argv) {

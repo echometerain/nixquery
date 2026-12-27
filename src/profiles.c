@@ -44,14 +44,19 @@ static void add_lines(StrList *list, char *text) {
     if (*line) list_add(list, line);
 }
 
-bool store_query(const char *option, const StrList *paths, StrList *result) {
+static bool query(const char *store, const char *option, const StrList *paths, StrList *result) {
   if (paths->count == 0) return true;
-  char **argv = mem_resize(NULL, paths->count + 4, sizeof *argv);
-  argv[0] = "nix-store";
-  argv[1] = "-q";
-  argv[2] = (char *)option;
-  memcpy(argv + 3, paths->items, paths->count * sizeof *argv);
-  argv[paths->count + 3] = NULL;
+  char **argv = mem_resize(NULL, paths->count + 6, sizeof *argv);
+  size_t count = 0;
+  argv[count++] = "nix-store";
+  if (store) {
+    argv[count++] = "--store";
+    argv[count++] = (char *)store;
+  }
+  argv[count++] = "-q";
+  argv[count++] = (char *)option;
+  memcpy(argv + count, paths->items, paths->count * sizeof *argv);
+  argv[count + paths->count] = NULL;
   RunResult answer = run(argv);
   free(argv);
   bool succeeded = answer.status == 0;
@@ -64,6 +69,14 @@ bool store_query(const char *option, const StrList *paths, StrList *result) {
   }
   run_result_free(&answer);
   return succeeded;
+}
+
+bool store_query(const char *option, const StrList *paths, StrList *result) {
+  return query(NULL, option, paths, result);
+}
+
+bool cache_query(const char *option, const StrList *paths, StrList *result) {
+  return query("https://cache.nixos.org", option, paths, result);
 }
 
 static bool db_has(Db *db, const char *kind, const char *name) {

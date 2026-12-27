@@ -87,7 +87,8 @@ is "list --manual-installed" "$out" "$manual"
 run list --installed RIP
 is "list --installed ignores case" "$out" "ripgrep${t}15.2.0${t}manual"
 run list --deps openssl
-is "list --deps" "$out" "openssl${t}3.5.1${t}dependency"
+is "list --deps" "$out" "openssl${t}3.0.18${t}dependency
+openssl${t}3.5.1${t}dependency"
 run list openssl
 is "list without --deps" "$out$code" 1
 run list a b
@@ -277,6 +278,78 @@ run search ripgrep
 is "search without an index" "$out$code" 2
 is "search without an index, message" "$err" 'n$: no index yet; run: n$'
 mv "$base/kept" "$XDG_CACHE_HOME/nixquery"
+
+section "info"
+run info ripgrep
+is "info" "$out" "name${t}ripgrep
+version${t}15.2.0
+description${t}Utility that searches
+homepage${t}https://example.org/ripgrep
+licence${t}Unlicense OR MIT
+command${t}rg
+from${t}nixpkgs
+installed${t}yes, by hand"
+run info firefox
+is "info: another version is installed" "$out" "name${t}firefox
+version${t}164.0
+description${t}Web browser
+from${t}nixpkgs
+installed${t}yes, by hand
+installed version${t}163.0"
+run info 'zen-browser#twilight'
+is "info: a flake input" "$out" "name${t}zen-browser#twilight
+version${t}1.28t
+description${t}Private web browser
+from${t}flake input zen-browser
+installed${t}no"
+run_tty info hello
+is "info on a terminal" "$out" "name          hello
+version       2.12
+description   Friendly greeting
+from          nixpkgs
+installed     no"
+run info ripgrpe
+is "info: unknown" "$out$code" 1
+is "info: suggests" "$err" 'n$: no package "ripgrpe"; similar names: ripgrep'
+run info 'x"${y}'
+is "info: odd input" "$out$code" 1
+is "info: odd input, message" "$err" 'n$: no package "x"${y}"'
+export STUB_FAIL=info-ripgrep
+run info ripgrep
+unset STUB_FAIL
+is "info: Nix fails" "$out$code" 2
+is "info: Nix's reason" "$err" 'n$: info-ripgrep failed'
+run info
+is "info without a package" "$code" 2
+
+section "deps"
+export STUB_LOG=$base/log
+run deps ripgrep
+is "deps: itself is left out" "$out" "openssl${t}3.5.1${t}dependency"
+is "deps: installed, so no download" "$(grep -c -- '--store' "$STUB_LOG")" 0
+rm "$STUB_LOG"
+run deps hello
+is "deps: not installed" "$out" "glibc${t}2.42${t}dependency"
+is "deps: asks the cache" "$(grep -c -- '--store https://cache.nixos.org' "$STUB_LOG")" 1
+unset STUB_LOG
+run deps cowsay
+is "deps: none" "$out$code" 1
+is "deps: none, message" "$err" 'n$: cowsay needs no other packages'
+run deps ripgrpe
+is "deps: unknown" "$err$code" 'n$: no package "ripgrpe"; similar names: ripgrep1'
+run deps 'zen-browser#twilight'
+is "deps: not in the cache" "$out$code" 2
+
+section "used-by"
+run used-by openssl
+is "used-by a dependency" "$out" "curl${t}8.17.0${t}
+ripgrep${t}15.2.0${t}"
+run used-by curl
+is "used-by: nothing" "$out$code" 1
+is "used-by: nothing, message" "$err" 'n$: no installed package needs curl'
+run used-by nosuch
+is "used-by: unknown" "$out$code" 1
+is "used-by: unknown, message" "$err" 'n$: nothing installed contains "nosuch"'
 
 section "end"
 exit 0

@@ -16,7 +16,10 @@ static const Command commands[] = {
   {"", "update", "[--if-needed]", command_update, "Update the index"},
   {"list", NULL, "[--manual] [--deps] [PATTERN]", command_list, "List installed packages"},
   {"search", NULL, "[--all] [--limit N] WORD...", command_search, "Search all available packages"},
+  {"info", "show", "PACKAGE", command_info, "Show a package's details"},
   {"has", "provides", "NAME", command_has, "Find what provides a command or desktop entry"},
+  {"deps", "depends", "PACKAGE", command_deps, "Show what a package needs"},
+  {"used-by", "rdepends", "PACKAGE", command_used_by, "Show the installed packages that need it"},
   {"path", NULL, "PACKAGE [--output NAME]", command_path, "Print an installed package's store path"},
 };
 enum { COMMAND_COUNT = sizeof commands / sizeof *commands };

@@ -44,5 +44,6 @@ bool is_part_of_profile(const Installed *installed, const char *path);
 
 /* nix-store -q OPTION PATHS. Prints an error and returns false on failure. */
 bool store_query(const char *option, const StrList *paths, StrList *result);
+bool cache_query(const char *option, const StrList *paths, StrList *result); /* asks cache.nixos.org */
 
 #endif

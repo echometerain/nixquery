@@ -15,6 +15,9 @@ int command_list(const App *app, int argc, char **argv);
 int command_search(const App *app, int argc, char **argv);
 int command_path(const App *app, int argc, char **argv);
 int command_has(const App *app, int argc, char **argv);
+int command_info(const App *app, int argc, char **argv);
+int command_deps(const App *app, int argc, char **argv);
+int command_used_by(const App *app, int argc, char **argv);
 int command_update(const App *app, int argc, char **argv);
 
 #endif
