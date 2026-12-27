@@ -15,6 +15,7 @@ typedef enum { NO_MATCH, EXACT, PREFIX, CONTAINS, DESCRIPTION } Rank; /* lower i
 
 Rank match_entry(const Entry *entry, const StrList *words); /* the worst rank of all words; they may have * and ? */
 int match_similar(const Entry *entry, const char *word);    /* edits needed, or -1 if not similar */
+int match_similar_in_set(const Entry *entry, const char *word); /* the same for the own names in all sets */
 int match_distance(const char *a, const char *b);           /* ignores case; a swap of neighbours is 1 */
 bool match_pattern(const char *name, const char *pattern);  /* substring, or whole name with * and ? */
 

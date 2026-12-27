@@ -1,6 +1,8 @@
 version	2.12
 description	Friendly greeting
 path	@STORE@/00000000000000000000000000000031-hello-2.12
+path	@STORE@/00000000000000000000000000000032-hello-2.12-debug
+install	@STORE@/00000000000000000000000000000031-hello-2.12
 build	tool01	1
 build	tool02	1
 build	tool03	1

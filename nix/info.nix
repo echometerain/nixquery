@@ -1,6 +1,6 @@
 # Details of one package, as "<field> <value>" rows. Prints nothing if it does not exist.
 # With "paths", also its store paths, which can take a second more: Nix has to work out how to
-# build it. "fullname" is its name with the version, and each
+# build it: "path" for each output, and "install" for those that a profile would get. "fullname" is its name with the version, and each
 # "build" row the name and version of a package that it declares for building.
 # attr is "<attribute>" from nixpkgs, or "<input>#<name>" from the configuration flake.
 { nixpkgs, flake, attr, paths ? "" }:
@@ -25,7 +25,9 @@ let
   meta = p.meta or { };
   first = v: if builtins.isList v then (if v == [ ] then "" else builtins.head v) else v;
   licence = l: if builtins.isList l then builtins.concatStringsSep ", " (map licence l)
-    else if l ? licenses then builtins.concatStringsSep " ${l.operator or "AND"} " (map licence l.licenses)
+    else if l ? licenses then builtins.concatStringsSep " ${l.operator or "AND"} "
+      (map (part: if part ? licenses then "(${licence part})" else licence part) l.licenses)
+    else if l ? exception then "${licence l.license} ${l.operator or "WITH"} ${licence l.exception}"
     else if builtins.isAttrs l then l.spdxId or l.shortName or l.fullName or "unknown" else toString l;
   field = label: value: let v = c.try "" value; in if v == "" then "" else c.row [ label v ];
   # Setup scripts, such as cargo-build-hook.sh, are in these lists too, but have no version.
@@ -38,4 +40,5 @@ in if !c.isPackage p then "" else
   field "fullname" (p.name or "") + field "version" (p.version or "") + field "description" (meta.description or "")
   + field "homepage" (first (meta.homepage or "")) + field "licence" (licence (meta.license or ""))
   + field "command" (meta.mainProgram or "") + builtins.concatStringsSep "" (map build buildInputs)
-  + (if paths == "" then "" else builtins.concatStringsSep "" (map (o: c.row [ "path" o ]) (c.outputPaths p)))
+  + (if paths == "" then "" else builtins.concatStringsSep "" (map (o: c.row [ "path" o ]) (c.outputPaths p)
+    ++ map (o: c.row [ "install" o ]) (c.installedPaths p)))

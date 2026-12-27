@@ -4,7 +4,7 @@
 set -eu
 base=$1
 store=$base/store
-mkdir -p "$store/.refs" "$store/.refs-remote"
+mkdir -p "$store/.refs" "$store/.refs-remote" "$store/.derivers"
 
 name() { printf '%032d-%s' "$1" "$2"; } # the number stands in for the hash
 path() { printf '%s/%s' "$store" "$(name "$1" "$2")"; }
@@ -25,6 +25,12 @@ link() {
   folder=$(path "$1" "$2")
   mkdir -p "$folder/$(dirname "$3")"
   ln -s "$(path "$4" "$5")/$3" "$folder/$3"
+}
+
+# deriver NAME NUMBER NAME...: these come from the derivation NAME
+deriver() {
+  drv=$1; shift
+  while [ $# -gt 0 ]; do echo "$(path 99 "$drv.drv")" > "$store/.derivers/$(name "$1" "$2")"; shift 2; done
 }
 
 desktop=share/applications
@@ -87,7 +93,25 @@ link 2 user-environment bin 3 home-manager-path
 package 5 user-environment
 refs 5 user-environment 24 foo-1.0 23 foo-1.0
 
+# A profile with outputs that have unusual names, or no version; and a package that only looks like one
+package 70 bind-9.20-host bin/host
+package 71 bind-9.20-man share/man/man1/host.1
+package 72 scripts-extra bin/extra
+package 73 scripts bin/scripts
+package 74 bind-9.20-wrapped bin/wrapped
+package 75 bind-9.20-dnsutils bin/dig
+package 76 help share/help
+package 77 help bin/help
+deriver bind-9.20 70 bind-9.20-host 71 bind-9.20-man 75 bind-9.20-dnsutils
+deriver scripts 72 scripts-extra 73 scripts
+deriver bind-9.20-wrapped 74 bind-9.20-wrapped
+refs 74 bind-9.20-wrapped 70 bind-9.20-host 75 bind-9.20-dnsutils
+refs 77 help 77 help 76 help
+package 8 user-environment
+refs 8 user-environment 70 bind-9.20-host 71 bind-9.20-man 72 scripts-extra 73 scripts 74 bind-9.20-wrapped 77 help
+
 mkdir -p "$base/profiles"
+ln -s "$(path 8 user-environment)" "$base/profiles/outputs"
 ln -s "$(path 1 system-path)" "$base/profiles/system"
 ln -s "$(path 2 user-environment)" "$base/profiles/user"
 ln -s "$base/profiles/user" "$base/profiles/user-again"

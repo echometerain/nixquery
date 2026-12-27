@@ -39,6 +39,8 @@ while [ $i -le 25 ]; do
   i=$((i + 1))
 done
 if [ "$format" = published ]; then
+  package libgizmo_4 gizmo 4.1 'A gadget'
+  package gizmo_4 gizmo 4.1 'A gadget'
   package killall procps 4.0.7 'Part of procps'
   package 'rubyPackages.\"http_parser.rb\"' http_parser.rb 0.8 'Parser'
   package emacsPackages.benchstat benchstat 1.0 'Compare benchmarks'

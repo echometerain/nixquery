@@ -93,7 +93,7 @@ static Rank match_word(const Entry *entry, const char *word) {
   Rank rank = rank_name(attr.name, word);
   if (attr.separator == '.') return rank;
   /* Inside a set pname is not a name: perlPackages puts "perl5" in all of them. */
-  if (attr.separator == '\0') rank = better(rank, rank_name(entry->pname, word));
+  if (attr.separator == '\0' || strcmp(attr.name, "default") == 0) rank = better(rank, rank_name(entry->pname, word));
   /* A pattern is for a whole name, so it is not looked for in descriptions. */
   if (rank == NO_MATCH && !has_wildcard(word) && str_contains(entry->description, word)) rank = DESCRIPTION;
   /* A word such as "python3.14" that names no set comes last. */
@@ -166,6 +166,12 @@ int match_similar(const Entry *entry, const char *word) {
   if (attr.separator == '.') return -1;
   /* Not pname: many variants share it, such as firefox and firefox-beta. */
   return edits(word, length, attr.name, strlen(attr.name));
+}
+
+int match_similar_in_set(const Entry *entry, const char *word) {
+  Split attr = split(entry->attr);
+  if (has_wildcard(word) || split(word).separator || attr.separator != '.') return -1;
+  return edits(word, strlen(word), attr.name, strlen(attr.name));
 }
 
 bool match_pattern(const char *name, const char *pattern) {

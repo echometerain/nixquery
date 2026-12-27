@@ -6,6 +6,7 @@
 
 #include "known.h"
 #include "run.h"
+#include "store_path.h"
 #include "str.h"
 
 typedef enum { MARK_UNKNOWN, MARK_AUTOMATIC, MARK_MANUAL } Mark;
@@ -49,6 +50,10 @@ const Package *installed_owner(const Installed *installed, const char *store_pat
 
 /* Whether a store path is a profile, or something Nix generated for one, and not a package. */
 bool is_part_of_profile(const Installed *installed, const char *path);
+
+/* The parts of the names of store paths, with outputs of any name. Free it with store_names_free. */
+StoreName *store_names(const StrList *paths);
+void store_names_free(StoreName *names, size_t count);
 
 /* nix-store -q OPTION PATHS. Prints an error and returns false on failure. */
 bool store_query(const char *option, const StrList *paths, StrList *result);

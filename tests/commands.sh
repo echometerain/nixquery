@@ -323,6 +323,10 @@ repgrep${t}0.17.1${t}${t}$replacer"
 is "search exit code" "$code" 0
 run search procps --limit 1
 is "search: the attribute before others with that pname" "$out" "procps${t}4.0.7${t}installed${t}Utilities that give information about processes"
+run search benchstta
+is "search: a typo in a package of a set" "$out$err$code" "emacsPackages.benchstat${t}1.0${t}${t}Compare benchmarksNo match for \"benchstta\". Similar names:0"
+run search gizmo --limit 1
+is "search: a name that starts with the word, before others with that pname" "$out" "gizmo_4${t}4.1${t}${t}A gadget"
 run search http_parser.rb
 is "search: a name with a dot" "$out" "rubyPackages.http_parser.rb${t}0.8${t}${t}Parser"
 run search rubyPackages.http_parser.rb
@@ -369,6 +373,16 @@ done
 run search requests
 is "search: duplicates are merged" "$out" "python312Packages.requests${t}2.31.0${t}${t}HTTP library for Python
 python313Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
+# A profile with one of the merged packages
+requests=${hash}60-python3.14-requests-2.32.5
+mkdir -p "$NIX_STORE_DIR/$requests" "$NIX_STORE_DIR/${hash}07-profile"
+: > "$NIX_STORE_DIR/.refs/$requests"
+echo "$requests" > "$NIX_STORE_DIR/.refs/${hash}07-profile"
+ln -s "$NIX_STORE_DIR/${hash}07-profile" "$base/profiles/python"
+NIXQUERY_PROFILES="$base/profiles/system::$base/profiles/python"
+run search requests
+is "search: of duplicates, the installed one is shown" "$(printf '%s' "$out" | tail -1)" "python314Packages.requests${t}2.32.5${t}installed${t}HTTP library for Python"
+NIXQUERY_PROFILES=$system_and_user
 run search python314Packages.requests
 is "search: a dotted word finds its own set" "$out" "python314Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
 run search packages.requests
@@ -445,7 +459,7 @@ is "read from Nix for this revision: no reminder" "$err" ""
 echo 26.11.20261220.1fbe61b > "$NIXQUERY_VERSION_FILE"
 run search --update
 is "--update alone" "$out$code" 0
-has_text "--update alone: counts" "$err" "The package list has 51 packages."
+has_text "--update alone: counts" "$err" "The package list has 53 packages."
 
 section "a custom nixpkgs"
 printf 'flake=/config\nnixpkgs=/my/nixpkgs\n' > "$settings"
@@ -613,6 +627,16 @@ run info benchstat
 is "info: suggests the same name in a set" "$err" 'n$: no package "benchstat"; similar names: emacsPackages.benchstat'
 run info coreutils-full
 is "info: the store has a longer version than Nix" "$(printf '%s' "$out" | grep version)" "version${t}9"
+run info gnome-calculator
+has_text "info: an installed package by the name that list shows" "$out" "name${t}tools#calc"
+has_text "info: by the name that list shows, installed" "$out" "installed${t}yes, automatic"
+run info nixos-enter
+is "info: installed, but unknown to Nix" "$out$err$code" "name${t}nixos-enter
+installed${t}yes, automatic
+binaries${t}nixos-enter
+path${t}$NIX_STORE_DIR/${hash}19-nixos-enter
+size${t}19922944
+with dependencies${t}199229440"
 run info jq
 has_text "info: another version that is not hidden" "$out" "
 other version${t}1.7
@@ -675,6 +699,35 @@ is "deps-on: nothing, message" "$err" 'n$: no installed package needs curl'
 run deps-on nosuch
 is "deps-on: unknown" "$out$code" 1
 is "deps-on: unknown, message" "$err" 'n$: nothing installed contains "nosuch"'
+
+section "outputs with unusual names"
+rm "$cache/installed.tsv"
+NIXQUERY_PROFILES="::$base/profiles/outputs"
+run list
+is "outputs: list" "$(printf '%s' "$out" | cut -f 1,2,4)" "bind${t}9.20${t}147849216
+bind${t}9.20-wrapped${t}77594624
+help${t}${t}80740352
+scripts${t}${t}152043520"
+run path bind
+is "outputs: path, the one with bin" "$out" "$NIX_STORE_DIR/${hash}70-bind-9.20-host"
+run path bind --output host
+is "outputs: path --output" "$out" "$NIX_STORE_DIR/${hash}70-bind-9.20-host"
+run path scripts --output extra
+is "outputs: path --output, without a version" "$out" "$NIX_STORE_DIR/${hash}72-scripts-extra"
+run path scripts
+has_text "outputs: path, without a version" "$out" "-scripts"
+run deps bind
+is "outputs: they are not dependencies" "$out$code" 1
+run deps-on bind
+is "outputs: deps-on" "$out" "bind${t}9.20-wrapped${t}profile${t}"
+run list --deps bind
+is "outputs: list --deps" "$(printf '%s' "$out" | cut -f 1-3)" "bind${t}9.20${t}manual
+bind${t}9.20-wrapped${t}manual"
+run deps help
+is "outputs: another path of the same name" "$out" "help${t}${t}${t}"
+rm "$cache/installed.tsv"
+NIXQUERY_PROFILES=$system_and_user
+run_list > /dev/null
 
 section "config"
 run config

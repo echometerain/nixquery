@@ -15,6 +15,8 @@ static Entry entries[] = {
   {"requests", "requests", "2.34", ""},
   {"ark", "ark", "0.1", ""}, {"kdePackages.ark", "ark", "26.08", ""},
   {"tecla", "tecla", "1.6", ""}, {"gnome-tecla", "tecla", "51", ""}, {"haskellPackages.p11", "kit", "1", ""},
+  {"killall", "psmisc", "23", ""}, {"psmisc", "psmisc", "23", ""}, {"rustc", "rustc", "1.9", ""},
+  {"auto-cpufreq", "auto-cpufreq", "3.1", ""},
 };
 enum { COUNT = sizeof entries / sizeof *entries };
 
@@ -63,5 +65,13 @@ int main(void) {
   check("perl5.42.3-URI", "5.36", "perlPackages.URI");
   check("ruby3.4-rack", "3", "rubyPackages_3_4.rack");
   check("p11-kit", "1", NULL);
+  /* An application at the top level can have the interpreter in its name too. */
+  check_in_set("pkgs", "python3.14-auto-cpufreq", "3.1", "auto-cpufreq");
+  check_in_set("pkgs", "python3.14-auto-cpufreq", "3.0", NULL);
+  check("python3.14-auto-cpufreq", "3.1", NULL); /* perhaps a library of that name */
+  /* Store names made of an attribute and more */
+  check("killall-psmisc", "23", "killall");
+  check("killall-psmisc", "22", NULL);
+  check("rustc-wrapper", "1.9", "rustc");
   return TEST_RESULT();
 }

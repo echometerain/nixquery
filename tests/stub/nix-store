@@ -17,6 +17,13 @@ if [ "$query" = --size ]; then # NUMBER MiB, in the order asked
   for path; do number=${path##*/}; echo $(($(echo "${number%%-*}" | sed 's/^0*//') * 1048576)); done
   exit 0
 fi
+if [ "$query" = --deriver ]; then # one line for each, in the order asked
+  for path; do
+    [ -e "$refs/${path##*/}" ] || { echo "error: path '$path' is not valid" >&2; exit 1; }
+    cat "$store/.derivers/${path##*/}" 2>/dev/null || echo unknown-deriver
+  done
+  exit 0
+fi
 fail() { echo "error: path '$1' is not valid" >&2; exit 1; }
 closure() {
   todo=$* seen=

@@ -103,6 +103,34 @@ bool cache_query(const char *option, const StrList *paths, const char *name, Str
   return finish_query(&running, name, result);
 }
 
+StoreName *store_names(const StrList *paths) {
+  StoreName *names = mem_resize(NULL, paths->count, sizeof *names);
+  StrList unsure = {0}, derivers = {0};
+  for (size_t i = 0; i < paths->count; i++) {
+    names[i] = store_name_parse(paths->items[i]);
+    if (store_name_ambiguous(paths->items[i])) list_add(&unsure, paths->items[i]);
+  }
+  if (unsure.count) {
+    /* Fails for paths that are not in the store. Then what the names themselves say must do. */
+    Running running = store_query_start("--deriver", &unsure);
+    RunResult answer = run_finish(&running, NULL);
+    if (answer.status == 0) add_lines(&derivers, answer.out);
+    run_result_free(&answer);
+  }
+  bool known = derivers.count == unsure.count; /* one each, in the same order */
+  for (size_t i = 0, next = 0; known && next < unsure.count; i++)
+    if (strcmp(paths->items[i], unsure.items[next]) == 0)
+      store_name_from_deriver(paths->items[i], derivers.items[next++], &names[i]);
+  list_free(&unsure);
+  list_free(&derivers);
+  return names;
+}
+
+void store_names_free(StoreName *names, size_t count) {
+  for (size_t i = 0; i < count; i++) store_name_free(&names[i]);
+  free(names);
+}
+
 static Mark find_mark(const Known *known, Origin origin, const char *name, const char *pname) {
   if (origin == FROM_USER) return MARK_MANUAL;
   if (origin == FROM_DEFAULT) return MARK_AUTOMATIC;
@@ -114,11 +142,8 @@ static Mark find_mark(const Known *known, Origin origin, const char *name, const
 static bool is_other_output(const Package *package, const StoreName *name) {
   if (strcmp(package->pname, name->pname) != 0 || strcmp(package->version, name->version) != 0) return false;
   bool other = true;
-  for (size_t i = 0; i < package->paths.count; i++) {
-    StoreName have = store_name_parse(package->paths.items[i]);
-    if (strcmp(have.output, name->output) == 0) other = false;
-    store_name_free(&have);
-  }
+  for (size_t i = 0; i < package->paths.count; i++)
+    if (strcmp(store_output(package->paths.items[i], name->pname, name->version), name->output) == 0) other = false;
   return other;
 }
 
@@ -170,21 +195,20 @@ static void set_source(Package *package, const char *source) {
 
 /* first: where the packages of the current profile start. */
 static void add_path(Installed *installed, size_t first, const Known *known, const StrList *manifest,
-                     Origin origin, const char *path) {
-  StoreName name = store_name_parse(path);
-  char *full_name = str_format("%s%s%s", name.pname, *name.version ? "-" : "", name.version);
-  Mark mark = find_mark(known, origin, full_name, name.pname);
+                     Origin origin, const char *path, const StoreName *name) {
+  char *full_name = str_format("%s%s%s", name->pname, *name->version ? "-" : "", name->version);
+  Mark mark = find_mark(known, origin, full_name, name->pname);
   Package *package = (Package *)installed_owner(installed, path);
   bool is_known = package != NULL;
   for (size_t i = first; !package && i < installed->count; i++)
-    if (is_other_output(&installed->items[i], &name)) package = &installed->items[i];
+    if (is_other_output(&installed->items[i], name)) package = &installed->items[i];
 
   if (!package) {
     installed->items = mem_resize(installed->items, installed->count + 1, sizeof *installed->items);
     package = &installed->items[installed->count++];
     *package = (Package){
-      .pname = str_copy(name.pname),
-      .version = str_copy(name.version),
+      .pname = str_copy(name->pname),
+      .version = str_copy(name->version),
       .origin = origin,
       .mark = mark,
     };
@@ -193,11 +217,10 @@ static void add_path(Installed *installed, size_t first, const Known *known, con
     bool configured = origin == FROM_SYSTEM || origin == FROM_HOME_MANAGER;
     if (!source && configured) source = source_find(&known->sources, full_name);
     /* The configuration may have changed since the last rebuild. */
-    if (!source && configured) source = source_find(&known->sources, name.pname);
+    if (!source && configured) source = source_find(&known->sources, name->pname);
     set_source(package, source);
   }
   if (mark == MARK_MANUAL) package->mark = MARK_MANUAL;
-  store_name_free(&name);
   free(full_name);
   if (!is_known) list_add(&package->paths, path);
 }
@@ -230,6 +253,7 @@ static bool add_references(Installed *installed, size_t first, const Known *know
   StrList references = {0}, manifest = read_manifest(profile);
   bool succeeded = store_query("--references", &(StrList){(char *[]){(char *)profile}, 1}, &references);
   list_sort(&references);
+  StoreName *names = store_names(&references);
   for (size_t i = 0; succeeded && i < references.count; i++) {
     const char *path = references.items[i];
     if (strcmp(path, profile) == 0 || is_generated(path)) continue;
@@ -237,9 +261,10 @@ static bool add_references(Installed *installed, size_t first, const Known *know
       add_managed(installed, path);
       succeeded = add_references(installed, first, known, FROM_HOME_MANAGER, path);
     } else {
-      add_path(installed, first, known, &manifest, origin, path);
+      add_path(installed, first, known, &manifest, origin, path, &names[i]);
     }
   }
+  store_names_free(names, references.count);
   list_free(&references);
   list_free(&manifest);
   return succeeded;
@@ -383,10 +408,14 @@ static void add_if_hidden(Installed *installed, const Known *known, const char *
     count_files(installed, path, "bin", &all, &provided);
     count_files(installed, path, "share/applications", &all, &provided);
   }
-  size_t first = installed->count;
-  for (size_t i = 0; all > 0 && provided == all && i < paths.count; i++)
-    add_path(installed, first, known, &(StrList){0}, origin, paths.items[i]);
-  for (size_t i = first; i < installed->count; i++) installed->items[i].hidden = true;
+  if (all > 0 && provided == all) {
+    size_t first = installed->count;
+    StoreName *names = store_names(&paths);
+    for (size_t i = 0; i < paths.count; i++)
+      add_path(installed, first, known, &(StrList){0}, origin, paths.items[i], &names[i]);
+    for (size_t i = first; i < installed->count; i++) installed->items[i].hidden = true;
+    store_names_free(names, paths.count);
+  }
   list_free(&paths);
   free(copy);
 }

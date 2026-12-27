@@ -86,11 +86,8 @@ let
   isInstalled = let names = builtins.listToAttrs (map (name: { inherit name; value = true; })
       (builtins.filter builtins.isString (builtins.split "\n" installed)));
     in p: names ? ${c.plain (p.name or "")};
-  # The outputs that a profile would get.
-  outputsOf = p: c.try [ ] (map c.plain (if p.outputSpecified or false then [ p.outPath ]
-    else map (o: p.${o}.outPath) (p.meta.outputsToInstall or [ "out" ])));
   unused = origin: packages: builtins.concatStringsSep "" (map ({ package, ... }:
-    let paths = outputsOf package; in if paths == [ ] then "" else c.row ([ "unused" origin ] ++ paths))
+    let paths = c.installedPaths package; in if paths == [ ] then "" else c.row ([ "unused" origin ] ++ paths))
     (builtins.filter ({ package, ... }: !isInstalled package) packages));
 
   systemOption = opts.environment.systemPackages or null;

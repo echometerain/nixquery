@@ -51,13 +51,14 @@ ends up completely hidden, it is both manually installed and hidden.
 Names and versions come from the store path. The version starts at the first `-` that is followed
 by a digit. The outputs of one package (`jq-1.8.2-bin`, `jq-1.8.2-man`) are shown as one.
 
-An unusual ending stays in the version, so one package can take two lines: `shadow 4.20.4` and
-`shadow 4.20.4-su`.
+Outputs with unusual names, such as `su` in `shadow-4.20.4-su`, are recognised by the derivation that
+Nix has noted down for the store path. An ending that is not an output stays in the version:
+`libreoffice 26.8.3.1-wrapped`. For packages that are not in the store, `deps` knows only the usual
+output names, so there `gcc 16.2.0-libgcc` can appear.
 
 `info`, `deps` and `deps-on` show which outputs are meant, unless it is only the main one:
 `gcc 16.2.0 (lib)` is gcc's libraries, not the compiler. In `openssl 3.5.1 (bin, out)`, `out` is
-the main output. In `deps-on` these are the outputs that need the package. Unusual outputs are
-part of the version here too: `gcc 16.2.0-libgcc`.
+the main output. In `deps-on` these are the outputs that need the package.
 
 ## Manually installed packages
 
@@ -142,8 +143,12 @@ The package list has no store paths, so an installed package gets the attribute 
 
 Packages for an interpreter have its version in their store name, such as `python3.14-requests` or
 `perl5.42.3-URI`. They are matched to the set for that interpreter: `python314Packages.requests`,
-not `python313Packages.requests`. The package's own version must be the same too. A set without a
+not `python313Packages.requests`, or to the top level if `n$ list` shows `pkgs`
+(`python3.14-auto-cpufreq` is `auto-cpufreq`). The package's own version must be the same too. A set without a
 version, such as `perlPackages` or `rubyPackages`, is taken to be for the interpreter you have.
+
+Longer store names, such as `killall-psmisc` and `rustc-wrapper`, are matched to `killall` and `rustc`
+if the version is the same.
 
 If several fit equally well, the shortest is used, then the first alphabetically. The `[installed]`
 mark in `search` depends on this, so it can be on another attribute than the one you installed. For
@@ -168,6 +173,9 @@ example, `perlPackages.URI` gets the mark, but `perl5Packages.URI`, the same pac
   not in a profile themselves.
 - **`dependents`** lists what needs the installed version, or else the version that `info` shows. If
   the package is not installed, `n$ deps-on` covers all its versions instead.
+- **The name** can also be one that `n$ list` shows. If it is not an attribute, `info` shows the
+  attribute found as described above: `kdePackages.kate` for `kate`. Without one, as for
+  `nixos-help`, only what is known about the installed package is shown.
 - **Other installed versions** are `version in use` if one provides this package's files instead,
   `hidden version` if another package provides some of theirs, else `other version`.
 - **`installed version`** is shown if it differs from the version in nixpkgs. A longer version in the
@@ -180,6 +188,9 @@ example, `perlPackages.URI` gets the mark, but `perl5Packages.URI`, the same pac
   setup scripts are left out. They belong to the version that `info` shows, not to the installed one
   if that differs.
 - A package can be in both, such as a library that is linked to.
+
+`deps` for a package that is not installed asks about the outputs that would be installed, so not
+about what only its `dev` or `debug` output needs.
 
 ## Search
 
@@ -195,21 +206,24 @@ Every word must match. Case is ignored.
 
 **Order:** exact name, name that starts with the word, name that contains it, description. With
 several words, the worst match counts. Then the top level comes before sets, then the package whose
-attribute is the word (`util-linux` before `eject`, which has the same name in the store), then
-alphabetical order.
+attribute is the word (`util-linux` before `eject`, which has the same name in the store), then those
+whose attribute starts with it, then alphabetical order.
 
 **Suggestions** in `info` and `deps` for an unknown name follow the typo rule below, and include
 packages with exactly this name in a set: `kdePackages.breeze` for `breeze`.
 
 **Typos** are corrected only if nothing matches: one edit for words of 4 to 7 letters, two for
-longer words, none for shorter ones. Swapping two neighbouring letters is one edit. Words with `*`
-or `?` are not corrected.
+longer words, none for shorter ones. Swapping two neighbouring letters is one edit. Names in sets are
+compared only if nothing at the top level is similar. Words with `*` or `?` are not corrected.
+
+**Flake inputs:** a package that is only called `default` is also found by its pname:
+`clipboard-sync#default` by `clipboard-sync`.
 
 **Quotes:** attributes are shown and accepted without the quotes that Nix needs in
 `emacsPackages."0x0"`. `info` accepts them with quotes too.
 
-**Duplicates:** the same name and version in several sets is shown once, with the shortest
-attribute, unless a word contains `.` or `#`.
+**Duplicates:** the same name and version in several sets is shown once, with the attribute of the
+installed one, else the shortest, unless a word contains `.` or `#`.
 
 **Limit:** 20 results on a terminal, all when piped.
 

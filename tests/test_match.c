@@ -42,6 +42,10 @@ int main(void) {
   CHECK(rank("zen-browser.twilight", NULL, &twilight) == NO_MATCH);
   CHECK(rank("twi", NULL, &twilight) == PREFIX);
   CHECK(rank("firefox", NULL, &twilight) == DESCRIPTION);
+  /* "default" says nothing, so its pname counts as its name. */
+  static const Entry unnamed = {"sync-flake#default", "clipboard-sync", "1", ""};
+  CHECK(rank("clipboard-sync", NULL, &unnamed) == EXACT);
+  CHECK(rank("sync-flake", NULL, &unnamed) == NO_MATCH);
   static const Entry parser = {"rubyPackages.http_parser.rb", "ruby3.4-http_parser.rb", "1", ""};
   CHECK(rank("HTTP_parser.rb", NULL, &parser) == EXACT); /* a name with a dot */
   CHECK(rank("rubyPackages.http_parser.rb", NULL, &parser) == EXACT);
@@ -83,6 +87,8 @@ int main(void) {
   CHECK(match_similar(&benchstat, "emacspakages.foo") == -1);
   CHECK(match_similar(&gimp, "gmp") == -1);
   CHECK(match_similar(&set_firefox, "firefx") == -1);
+  CHECK(match_similar_in_set(&set_firefox, "firefx") == 1);
+  CHECK(match_similar_in_set(&firefox, "firefx") == -1 && match_similar_in_set(&set_firefox, "x.firefx") == -1);
   CHECK(match_similar(&twilight, "twilihgt") == 1);
   static const Entry beta = {"firefox-beta", "firefox", "163", ""};
   CHECK(match_similar(&beta, "firefx") == -1); /* by attribute only, or every variant is listed */

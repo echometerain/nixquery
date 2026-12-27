@@ -44,7 +44,28 @@ static void test_strings(void) {
   CHECK(list.count == 0);
 }
 
+static void check_deriver(const char *path, const char *deriver, const char *pname, const char *version, const char *output) {
+  StoreName name = store_name_parse(path);
+  store_name_from_deriver(path, deriver, &name);
+  CHECK_STR(name.pname, pname);
+  CHECK_STR(name.version, version);
+  CHECK_STR(name.output, output);
+  store_name_free(&name);
+}
+
 int main(void) {
+  check_deriver("bind-9.20-host", "bind-9.20.drv", "bind", "9.20", "host");
+  check_deriver("bind-9.20-host", "unknown-deriver", "bind", "9.20-host", "");
+  check_deriver("libreoffice-26-wrapped", "libreoffice-26-wrapped.drv", "libreoffice", "26-wrapped", "");
+  check_deriver("etex-73-man", "etex-73-man.drv", "etex", "73", "man"); /* texlive's own way of splitting */
+  check_deriver("scripts-extra", "scripts.drv", "scripts", "", "extra");
+  check_deriver("bind-9.20", "bind-9.2.drv", "bind", "9.20", "");
+  check_deriver("bind-9.20-host", ".drv", "bind", "9.20-host", "");
+  CHECK(store_name_ambiguous("bind-9.20-host") && store_name_ambiguous("scripts-extra"));
+  CHECK(!store_name_ambiguous("bind-9.20-man") && !store_name_ambiguous("bind-tools-9.20"));
+  CHECK_STR(store_output("/nix/store/00000000000000000000000000000001-bind-9.20-host", "bind", "9.20"), "host");
+  CHECK_STR(store_output("bind-9.20", "bind", "9.20"), "");
+  CHECK_STR(store_output("scripts-extra", "scripts", ""), "extra");
   unsetenv("NIX_STORE_DIR");
   check_name("ripgrep-15.2.0", "ripgrep", "15.2.0", "");
   check_name("jq-1.8.2-bin", "jq", "1.8.2", "bin");

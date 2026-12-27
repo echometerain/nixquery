@@ -208,12 +208,12 @@ static bool add_dependencies(Rows *rows, const Installed *installed, const char 
     if (!pattern || match_pattern(name.pname, pattern)) list_add(&chosen, path);
     store_name_free(&name);
   }
-  succeeded = succeeded && store_query("--size", &chosen, &sizes);
-  for (size_t i = 0; succeeded && i < chosen.count && i < sizes.count; i++) {
-    StoreName name = store_name_parse(chosen.items[i]);
-    rows_add(rows, name.pname, name.version, DEPENDENCY)->size = atoll(sizes.items[i]);
-    store_name_free(&name);
-  }
+  Running size_query = store_query_start("--size", &chosen);
+  StoreName *names = store_names(&chosen); /* meanwhile */
+  succeeded = store_query_finish(&size_query, &sizes) && succeeded;
+  for (size_t i = 0; succeeded && i < chosen.count && i < sizes.count; i++)
+    rows_add(rows, names[i].pname, names[i].version, DEPENDENCY)->size = atoll(sizes.items[i]);
+  store_names_free(names, chosen.count);
   list_free(&closure);
   list_free(&chosen);
   list_free(&sizes);
@@ -363,10 +363,9 @@ static const char *choose_output(const Package *package, const char *output) {
   for (size_t i = 0; i < package->paths.count; i++) {
     const char *path = package->paths.items[i];
     if (!output && has_file(path, "bin")) return path;
-    StoreName name = store_name_parse(path);
-    bool is_main = !*name.output || strcmp(name.output, "out") == 0;
-    bool wanted = output && strcmp(output, "out") != 0 ? strcmp(name.output, output) == 0 : is_main;
-    store_name_free(&name);
+    const char *own = store_output(path, package->pname, package->version);
+    bool is_main = !*own || strcmp(own, "out") == 0;
+    bool wanted = output && strcmp(output, "out") != 0 ? strcmp(own, output) == 0 : is_main;
     if (wanted) chosen = path;
   }
   return chosen || output ? chosen : package->paths.items[0];
@@ -560,7 +559,7 @@ enum { TERMINAL_LIMIT = 20 };
 typedef struct {
   Entry entry;
   int order; /* lower is better: a Rank, or the number of edits */
-  bool named; /* a word is its own name, and not only its pname */
+  int naming; /* 0: a word is its own name; 1: starts it; 2: neither, but perhaps its pname */
   bool installed;
 } Result;
 
@@ -569,34 +568,46 @@ typedef struct {
   size_t count;
 } Results;
 
+/* Where a word is looked for. Names in sets would hide the better known ones at the top level, so
+ * similar ones are only shown if there is nothing else. */
+typedef enum { MATCHING, SIMILAR, SIMILAR_IN_SET } Kind;
+
+static int count_word_edits(const Entry *entry, const char *word, Kind kind) {
+  return kind == SIMILAR ? match_similar(entry, word) : match_similar_in_set(entry, word);
+}
+
 /* The edits needed for all words to match, or -1. */
-static int count_edits(const Entry *entry, const StrList *words) {
+static int count_edits(const Entry *entry, const StrList *words, Kind kind) {
   int total = 0;
   for (size_t i = 0; i < words->count; i++) {
     StrList word = {&words->items[i], 1};
-    int edits = match_entry(entry, &word) != NO_MATCH ? 0 : match_similar(entry, words->items[i]);
+    int edits = match_entry(entry, &word) != NO_MATCH ? 0 : count_word_edits(entry, words->items[i], kind);
     if (edits < 0) return -1;
     total += edits;
   }
   return total;
 }
 
-static bool is_named(const Entry *entry, const StrList *words) {
-  for (size_t i = 0; i < words->count; i++)
-    if (strcasecmp(entry_own_name(entry), words->items[i]) == 0) return true;
-  return false;
+static int rank_naming(const Entry *entry, const StrList *words) {
+  const char *name = entry_own_name(entry);
+  int best = 2;
+  for (size_t i = 0; i < words->count; i++) {
+    if (strcasecmp(name, words->items[i]) == 0) return 0;
+    if (str_starts(name, words->items[i])) best = 1;
+  }
+  return best;
 }
 
 /* The packages that match, or have a similar name instead. */
-static Results find_packages(const PackageList *packages, const StrList *words, bool similar) {
+static Results find_packages(const PackageList *packages, const StrList *words, Kind kind) {
   Results results = {0};
   for (size_t i = 0; i < packages->count; i++) {
     const Entry *entry = &packages->items[i];
-    int order = similar ? count_edits(entry, words) : (int)match_entry(entry, words);
-    if (order < 0 || (!similar && order == NO_MATCH)) continue;
+    int order = kind == MATCHING ? (int)match_entry(entry, words) : count_edits(entry, words, kind);
+    if (order < 0 || (kind == MATCHING && order == NO_MATCH)) continue;
     if (results.count % 256 == 0)
       results.items = mem_resize(results.items, results.count + 256, sizeof *results.items);
-    results.items[results.count++] = (Result){.entry = *entry, .order = order, .named = is_named(entry, words)};
+    results.items[results.count++] = (Result){.entry = *entry, .order = order, .naming = rank_naming(entry, words)};
   }
   return results;
 }
@@ -619,7 +630,7 @@ static int compare_results(const void *a, const void *b) {
   if (x->order != y->order) return x->order - y->order;
   bool x_top = entry_top_level(&x->entry), y_top = entry_top_level(&y->entry);
   if (x_top != y_top) return x_top ? -1 : 1;
-  if (x->named != y->named) return x->named ? -1 : 1;
+  if (x->naming != y->naming) return x->naming - y->naming;
   return compare_names(x->entry.attr, y->entry.attr);
 }
 
@@ -647,8 +658,11 @@ static void merge_duplicates(Results *results) {
       results->items[kept++] = *result;
       continue;
     }
-    last->installed = last->installed || result->installed;
     if (result->order < last->order) last->order = result->order;
+    if (last->installed || !result->installed) continue;
+    last->entry = result->entry; /* so that the mark is on the right attribute */
+    last->naming = result->naming;
+    last->installed = true;
   }
   results->count = kept;
 }
@@ -715,9 +729,10 @@ int command_search(const App *app, int argc, char **argv) {
   }
 
   bool has_set = false;
-  Results results = find_packages(&packages, &words, false);
+  Results results = find_packages(&packages, &words, MATCHING);
   bool similar = results.count == 0;
-  if (similar) results = find_packages(&packages, &words, true);
+  if (similar) results = find_packages(&packages, &words, SIMILAR);
+  if (results.count == 0) results = find_packages(&packages, &words, SIMILAR_IN_SET);
   if (results.count) mark_installed(&results, app, &packages);
   for (size_t i = 0; i < words.count; i++) has_set = has_set || strpbrk(words.items[i], ".#");
   if (!has_set) merge_duplicates(&results);
@@ -739,11 +754,11 @@ int command_search(const App *app, int argc, char **argv) {
 /* ---- info, deps and deps-on ---- */
 
 /* The packages with a similar name, or with this name in a set. */
-static Results find_similar(const PackageList *packages, const char *name) {
+static Results find_similar(const PackageList *packages, const char *name, Kind kind) {
   Results results = {0};
   for (size_t i = 0; i < packages->count; i++) {
     const Entry *entry = &packages->items[i];
-    int edits = strcasecmp(entry_own_name(entry), name) == 0 ? 0 : match_similar(entry, name);
+    int edits = strcasecmp(entry_own_name(entry), name) == 0 ? 0 : count_word_edits(entry, name, kind);
     if (edits < 0 || strcmp(entry->attr, name) == 0) continue;
     results.items = mem_resize(results.items, results.count + 1, sizeof *results.items);
     results.items[results.count++] = (Result){.entry = *entry, .order = edits};
@@ -754,7 +769,8 @@ static Results find_similar(const PackageList *packages, const char *name) {
 /* Says that there is no such package, with up to three similar names. */
 static void print_unknown(const char *name, const PackageList *packages) {
   char *names = str_copy("");
-  Results similar = find_similar(packages, name);
+  Results similar = find_similar(packages, name, SIMILAR);
+  if (similar.count == 0) similar = find_similar(packages, name, SIMILAR_IN_SET);
   if (similar.count) qsort(similar.items, similar.count, sizeof *similar.items, compare_results);
   for (size_t i = 0; i < similar.count && i < 3; i++) {
     char *longer = str_format("%s%s%s", names, i ? ", " : "; similar names: ", similar.items[i].entry.attr);
@@ -772,11 +788,12 @@ static Running start_info(const App *app, const char *name, bool with_paths) {
   return run_nix_file_start("info.nix", args, with_paths ? 4 : 3);
 }
 
-/* Returns the rows of info.nix, or NULL with *code set after printing why not. */
-static char *finish_info(const App *app, const char *name, const Running *running, int *code) {
+/* Returns the rows of info.nix, or NULL with *code set after printing why not.
+ * may_be_unknown: no rows are fine too. */
+static char *finish_info(const App *app, const char *name, const Running *running, bool may_be_unknown, int *code) {
   char *problem = NULL;
   char *rows = run_nix_file_finish(running, NULL, &problem);
-  if (rows && *rows) return rows;
+  if (rows && (*rows || may_be_unknown)) return rows;
   if (rows) {
     PackageList packages = packages_load(&app->config);
     print_unknown(name, &packages);
@@ -790,19 +807,24 @@ static char *finish_info(const App *app, const char *name, const Running *runnin
   return NULL;
 }
 
-/* Adds each store path under the name it is known by, except own's (may be NULL). */
-static void rows_add_others(Rows *rows, const Installed *installed, const StrList *paths, const StoreName *own) {
+/* Adds each store path under the name it is known by, except those of the package that has the
+ * paths own (may be NULL). */
+static void rows_add_others(Rows *rows, const Installed *installed, const StrList *paths, const StrList *own) {
+  StoreName *names = store_names(paths), *own_names = own ? store_names(own) : NULL;
   for (size_t i = 0; i < paths->count; i++) {
     const char *path = paths->items[i];
-    StoreName name = store_name_parse(path);
-    bool is_own = own && strcmp(name.pname, own->pname) == 0 && strcmp(name.version, own->version) == 0;
+    StoreName name = names[i];
+    /* Without a version, the same name does not mean that it is the same package. */
+    bool is_own = own && (list_has(own, path) || (*name.version && strcmp(name.pname, own_names->pname) == 0 &&
+                                                  strcmp(name.version, own_names->version) == 0));
     const Package *package = installed_owner(installed, path);
     Row *row = NULL;
     if (package && !is_own) row = rows_add(rows, package->pname, package->version, package->hidden ? "" : IN_PROFILE);
     else if (!is_own && !is_part_of_profile(installed, path)) row = rows_add(rows, name.pname, name.version, "");
     if (row) list_add(&row->outputs, *name.output ? name.output : "out");
-    store_name_free(&name);
   }
+  store_names_free(names, paths->count);
+  if (own) store_names_free(own_names, own->count);
 }
 
 /* Nix's name for a package, split as in a store path: "python3.14-requests", not "requests". */
@@ -847,18 +869,22 @@ static Running start_requisites(const Installed *installed) {
  * versions gets all versions of it that are there. */
 static bool find_users(const Installed *installed, const Running *requisites, const char *pname, const char *version,
                        Rows *rows, StrList *versions) {
-  StrList closure = {0}, targets = {0}, referrers = {0}, users = {0};
+  StrList closure = {0}, candidates = {0}, targets = {0}, referrers = {0}, users = {0};
   bool succeeded = store_query_finish(requisites, &closure);
   list_sort(&closure);
   /* Every output counts, also those that are only a dependency. */
   for (size_t i = 0; i < closure.count; i++) {
     StoreName name = store_name_parse(closure.items[i]);
-    if (strcmp(name.pname, pname) == 0) {
-      if (!version || strcmp(name.version, version) == 0) list_add(&targets, closure.items[i]);
-      if (!list_has(versions, name.version)) list_add(versions, name.version);
-    }
+    if (strncmp(name.pname, pname, strlen(pname)) == 0) list_add(&candidates, closure.items[i]);
     store_name_free(&name);
   }
+  StoreName *names = store_names(&candidates);
+  for (size_t i = 0; i < candidates.count; i++) {
+    if (strcmp(names[i].pname, pname) != 0) continue;
+    if (!version || strcmp(names[i].version, version) == 0) list_add(&targets, candidates.items[i]);
+    if (!list_has(versions, names[i].version)) list_add(versions, names[i].version);
+  }
+  store_names_free(names, candidates.count);
   succeeded = succeeded && store_query("--referrers", &targets, &referrers);
   for (size_t i = 0; i < referrers.count; i++)
     if (list_has_sorted(&closure, referrers.items[i]) && !list_has_sorted(&targets, referrers.items[i]))
@@ -867,6 +893,7 @@ static bool find_users(const Installed *installed, const Running *requisites, co
   list_free(&users);
   list_free(&referrers);
   list_free(&targets);
+  list_free(&candidates);
   list_free(&closure);
   return succeeded;
 }
@@ -890,14 +917,16 @@ static StrList files_in(const Package *package, const char *folder, const char *
   return files;
 }
 
-/* The store paths of a package, from info.nix. */
-static StrList query_paths(const App *app, const char *name, int *code) {
+/* The store paths of a package, from info.nix. to_install gets those of the outputs that a
+ * profile would have, and may be NULL. */
+static StrList query_paths(const App *app, const char *name, StrList *to_install, int *code) {
   StrList paths = {0};
   Running running = start_info(app, name, true);
-  char *rows = finish_info(app, name, &running, code), *rest = rows;
+  char *rows = finish_info(app, name, &running, false, code), *rest = rows;
   for (char *row; (row = str_next(&rest, '\n'));) {
     const char *field = str_next(&row, '\t');
     if (row && strcmp(field, "path") == 0) list_add(&paths, row);
+    if (row && to_install && strcmp(field, "install") == 0) list_add(to_install, row);
   }
   free(rows);
   return paths;
@@ -917,7 +946,7 @@ static const Package *find_exact(const App *app, const Installed *installed, con
     free(other_name);
   }
   if (!possible) return NULL;
-  StrList paths = query_paths(app, name, code);
+  StrList paths = query_paths(app, name, NULL, code);
   package = NULL;
   for (size_t i = 0; !package && i < paths.count; i++) package = installed_owner(installed, paths.items[i]);
   list_free(&paths);
@@ -1054,11 +1083,9 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
     long long total = 0;
     for (size_t i = 0; i < sizes.count; i++) total += atoll(sizes.items[i]);
     add_size(table, app, "with dependencies", total);
-    StoreName own = store_name_parse(package->paths.items[0]);
     Rows rows = {0};
-    rows_add_others(&rows, installed, &needed, &own);
+    rows_add_others(&rows, installed, &needed, &package->paths);
     add_row_values(table, app, "depends on", &rows, "deps", name);
-    store_name_free(&own);
   }
   list_free(&closure);
   list_free(&sizes);
@@ -1104,7 +1131,20 @@ int command_info(const App *app, int argc, char **argv) {
   Running info = start_info(app, name, false);
   Running requisites = start_requisites(&installed);
   find_attributes(app, &installed);
-  char *rows = finish_info(app, name, &info, &code), *rest = rows;
+  /* list may show it under a name that is not an attribute: "kate" for kdePackages.kate. */
+  const Package *listed = installed_find(&installed, name, NULL), *package = NULL;
+  char *rows = finish_info(app, name, &info, listed != NULL, &code), *rest;
+  if (rows && !*rows) {
+    package = listed;
+    if (package->attribute && strcmp(package->attribute, name) != 0) {
+      free(rows);
+      info = start_info(app, package->attribute, false);
+      rows = finish_info(app, package->attribute, &info, true, &code);
+      if (rows && *rows) name = package->attribute;
+    }
+  }
+  bool described_by_nix = rows && *rows;
+  rest = rows;
   if (!rows) {
     if (requisites.child) {
       RunResult unused = run_finish(&requisites, NULL);
@@ -1128,14 +1168,23 @@ int command_info(const App *app, int argc, char **argv) {
       continue;
     }
     if (strcmp(field, "fullname") == 0) full_name = row;
-    else if (strcmp(field, "path") != 0) add_field(table, field, row);
+    else if (strcmp(field, "path") != 0 && strcmp(field, "install") != 0) add_field(table, field, row);
   }
-  const char *input_end = strchr(name, '#');
-  char *from = input_end ? str_format("flake input %.*s", (int)(input_end - name), name) : str_copy("nixpkgs");
-  add_field(table, "from", from);
-  free(from);
+  if (described_by_nix) {
+    const char *input_end = strchr(name, '#');
+    char *from = input_end ? str_format("flake input %.*s", (int)(input_end - name), name) : str_copy("nixpkgs");
+    add_field(table, "from", from);
+    free(from);
+  } else {
+    version = package->version;
+    if (*version) add_field(table, "version", version);
+    bool is_nixpkgs = strcmp(package->input, "nixpkgs") == 0;
+    char *from = str_format("%s%s", is_nixpkgs ? "" : "flake input ", package->input);
+    if (*package->input) add_field(table, "from", from);
+    free(from);
+  }
 
-  const Package *package = find_exact(app, &installed, name, full_name, &code);
+  if (!package) package = find_exact(app, &installed, name, full_name, &code);
   Mark mark = package ? package->mark : MARK_UNKNOWN;
   Rows users = {0};
   StrList versions = {0};
@@ -1156,6 +1205,8 @@ int command_info(const App *app, int argc, char **argv) {
   add_row_values(table, app, "build dependencies", &build, NULL, name);
   add_row_values(table, app, "dependents", &users, "deps-on", name);
   table_print(table, &app->ui);
+  if (!package && listed && listed->attribute)
+    ui_hint(&app->ui, "The installed %s is another package: %s", listed->pname, listed->attribute);
   installed_free(&installed);
   free(rows);
   return code;
@@ -1165,14 +1216,21 @@ int command_info(const App *app, int argc, char **argv) {
  * is installed under another name. */
 static int query_other(const App *app, const Installed *installed, const char *name, StrList *paths, StrList *needed) {
   int code = FOUND;
-  *paths = query_paths(app, name, &code);
+  StrList to_install = {0};
+  *paths = query_paths(app, name, &to_install, &code);
   if (code != FOUND) return code;
   for (size_t i = 0; i < paths->count; i++) {
     const Package *package = installed_owner(installed, paths->items[i]);
     if (!package) continue;
+    list_free(&to_install);
     list_free(paths);
     for (size_t j = 0; j < package->paths.count; j++) list_add(paths, package->paths.items[j]);
     return store_query("--references", paths, needed) ? FOUND : ERROR;
+  }
+  /* The other outputs, such as dev and debug, need more than the package does when it runs. */
+  if (to_install.count) {
+    list_free(paths);
+    *paths = to_install;
   }
   if (paths->count) return cache_query("--references", paths, name, needed) ? FOUND : ERROR;
   ui_error("%s has no store path on this system", name);
@@ -1194,9 +1252,7 @@ int command_deps(const App *app, int argc, char **argv) {
   else code = query_other(app, &installed, name, &paths, &needed);
 
   if (code == FOUND) {
-    StoreName own = store_name_parse(paths.items[0]);
-    rows_add_others(&rows, &installed, &needed, &own);
-    store_name_free(&own);
+    rows_add_others(&rows, &installed, &needed, &paths);
     if (rows.count == 0) {
       ui_error("%s needs no other packages", name);
       code = NOTHING;

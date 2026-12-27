@@ -74,7 +74,9 @@ lose them. Relative paths are stored as absolute ones. A value is checked with
 "Installed" means every package in an active profile, whether or not it was
 manually installed. On a terminal, manually installed packages are marked `*`; when piped, the
 third column is `manual` or `automatic`.
-Outputs of one package (`jq-bin`, `jq-man`) are merged into one line.
+Outputs of one package (`jq-bin`, `jq-man`) are merged into one line. Outputs with unusual names
+(`bind-9.20.31-host`) are recognised with `nix-store -q --deriver`, which is asked only about names
+that may end with one.
 
 ```
 $ n$ list
@@ -131,7 +133,8 @@ else, such as `c++` or `[`, is literal.
 
 Order: exact name, name starts with, name contains, description only. Within
 each group, top-level packages come first, then one whose attribute is the word (others can have
-the same pname, as `eject` has `util-linux`), then alphabetical.
+the same pname, as `eject` has `util-linux`), then those whose attribute starts with it, then
+alphabetical.
 
 ```
 $ n$ search ripgrep
@@ -144,7 +147,8 @@ repgrep      0.17.1
 **Typos.** Matching is by substring first. Only if nothing matches at all are
 similar names shown, with a note saying so. A name is similar if it is within one
 edit of the word (4 to 7 letters) or two (8 or more); shorter words are not
-corrected. Swapping two neighbouring letters counts as one edit. For a word with a
+corrected. Swapping two neighbouring letters counts as one edit. Own names in sets are compared
+only if nothing at the top level is similar. For a word with a
 dot, the set name and the package name are corrected separately, so
 `emacspakages.ben` works. Measured: `firefx`, `ripgrpe` and `libreofice` each
 give exactly one, correct, result in about 10 ms.
@@ -174,7 +178,7 @@ Package list last updated 12 days ago. To update it, run: n$ search --update
 
 **Duplicates.** Several sets hold the same package (`python3Packages.requests`,
 `python314Packages.requests`). Without a dot in the search, results with the same
-own name and version are merged into the shortest attribute.
+own name and version are merged into the installed attribute, else the shortest.
 
 ### has
 
@@ -266,7 +270,7 @@ piped, a field with several values has one row for each. On a terminal they are 
 the first 20 of `depends on` and `dependents` are shown.
 
 `deps` lists direct runtime dependencies. For a package that is not
-installed it asks the binary cache, which needs internet.
+installed it asks the binary cache about the outputs that would be installed, which needs internet.
 
 `deps-on` lists what depends directly on the package among everything the active
 profiles need. The package asked about may be only a dependency (`n$ deps-on openssl`).
@@ -279,7 +283,9 @@ In `deps` and `deps-on`, packages that are in a profile themselves are marked `[
 `gcc 16.2.0 (lib)`, or `openssl 3.5.1 (bin, out)`. When piped, `deps` and `deps-on` have them in
 the last column, separated by commas.
 
-PACKAGE is an attribute name (`ripgrep`, `python3Packages.requests`). If it is
+PACKAGE is an attribute name (`ripgrep`, `python3Packages.requests`), or the name of an installed
+package as `list` shows it (`kate` for `kdePackages.kate`). An attribute comes first; if the installed
+package of that name is another one, a hint on a terminal names its attribute. If it is
 unknown, up to three similar names are suggested, using the typo rule above, or the same name in a
 set (`kdePackages.breeze` for `breeze`). Quotes, as in `emacsPackages."0x0"`, are optional.
 
@@ -424,7 +430,7 @@ Inputs that only offer `legacyPackages`, such as a second copy of nixpkgs, are n
 indexed: that would duplicate over 100,000 entries.
 
 A search word without a `#` matches the package's own name or description, not
-the input's name. Typing `zen-browser#` lists everything from that input.
+the input's name. If the own name is `default`, the pname counts too. Typing `zen-browser#` lists everything from that input.
 
 ### Manual packages
 
