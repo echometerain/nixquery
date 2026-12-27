@@ -24,6 +24,27 @@ that do not exist are skipped:
   too. They often have no version or package set.
 - Packages from apt, dnf or Homebrew are not shown.
 
+### Installed, in a profile, manually installed, hidden
+
+These answer different questions, so a package can be several of them at once:
+
+| Term | Question | Shown by |
+|---|---|---|
+| In a profile | Is it installed, or only in the store because something needs it? | `[in profile]` in `deps` and `deps-on` |
+| Manually installed | Who asked for it: you, or a module? | `*` in `list` |
+| Hidden | Are its files used, or those of another package? | `hidden` in `list`, `has` and `info` |
+
+| Example | In a profile | Manually installed | Hidden |
+|---|---|---|---|
+| `ripgrep`, which you added to your configuration | yes | yes | no |
+| `procps`, which NixOS adds; other packages provide its `kill` and `uptime` | yes | no | partly: `kill` and `uptime` |
+| `hostname-hostname-debian`, which NixOS adds; `hostname` comes from `net-tools` | no | no | completely |
+| gcc's libraries, which `ripgrep` needs | no | no | no: only a dependency |
+
+A completely hidden package is in your configuration but not in a profile, because a profile only
+refers to packages whose files it uses. `list` shows it anyway. If you add a package yourself and it
+ends up completely hidden, it is both manually installed and hidden.
+
 ### Names and versions
 
 Names and versions come from the store path. The version starts at the first `-` that is followed
@@ -116,6 +137,17 @@ mark in `search` depends on this, so it can be on another attribute than the one
 - The set stays empty if the attribute is named differently (`texinfo-interactive` is
   `texinfoInteractive`), and for packages from other flake inputs.
 - **Size** is that of the package's own installed outputs, without its dependencies.
+
+## Dependencies in `info`
+
+- **`depends on`** is what the installed package needs to run, found by looking at which store paths
+  its files refer to. **`with dependencies`** counts these, what they need in turn, and the package
+  itself.
+- **`build dependencies`** are the packages that nixpkgs declares for building it. They are usually
+  not on your system. The standard compiler and tools are not declared, so they are missing, and
+  setup scripts are left out. They belong to the version that `info` shows, not to the installed one
+  if that differs.
+- A package can be in both, such as a library that is linked to.
 
 ## Search
 

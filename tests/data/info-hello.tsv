@@ -1,3 +1,25 @@
 version	2.12
 description	Friendly greeting
 path	@STORE@/00000000000000000000000000000031-hello-2.12
+build	tool01	1
+build	tool02	1
+build	tool03	1
+build	tool04	1
+build	tool05	1
+build	tool06	1
+build	tool07	1
+build	tool08	1
+build	tool09	1
+build	tool10	1
+build	tool11	1
+build	tool12	1
+build	tool13	1
+build	tool14	1
+build	tool15	1
+build	tool16	1
+build	tool17	1
+build	tool18	1
+build	tool19	1
+build	tool20	1
+build	tool21	1
+build	tool22	1

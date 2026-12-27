@@ -519,7 +519,9 @@ binaries${t}rg
 path${t}$NIX_STORE_DIR/${hash}12-ripgrep-15.2.0
 size${t}12582912
 with dependencies${t}30408704
-depends on${t}openssl 3.5.1"
+depends on${t}openssl 3.5.1
+build dependencies${t}cargo 1.99.1
+build dependencies${t}rustc-wrapper 1.99.1"
 run info curl
 has_text "info: outputs" "$out" "depends on${t}openssl 3.0.18 (bin)
 depends on${t}openssl 3.5.1 (bin, out)"
@@ -550,11 +552,19 @@ description${t}Private web browser
 from${t}flake input zen-browser
 installed${t}no"
 run_tty info hello
-is "info on a terminal" "$out" "name          hello
-version       2.12
-description   Friendly greeting
-from          nixpkgs
-installed     no"
+is "info on a terminal" "$out" "name                 hello
+version              2.12
+description          Friendly greeting
+from                 nixpkgs
+installed            no
+build dependencies   tool01 1, tool02 1, tool03 1,
+                     tool04 1, tool05 1, tool06 1,
+                     tool07 1, tool08 1, tool09 1,
+                     tool10 1, tool11 1, tool12 1,
+                     tool13 1, tool14 1, tool15 1,
+                     tool16 1, tool17 1, tool18 1,
+                     tool19 1, tool20 1, tool21 1,
+                     tool22 1"
 run info ripgrpe
 is "info: unknown" "$out$code" 1
 is "info: suggests" "$err" 'n$: no package "ripgrpe"; similar names: ripgrep'

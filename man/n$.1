@@ -111,7 +111,11 @@ paths, size and dependencies.
 A file or version is
 .B hidden
 if that of another package is used instead.
-What depends on it is shown in any case.
+What depends on it, and the packages that it declares for building, are shown in any case.
+.B depends on
+lists what it needs to run;
+.B with dependencies
+counts only those.
 .TP
 .BI "n$ has" " NAME"
 Find the installed package that provides a command or desktop entry.

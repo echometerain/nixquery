@@ -898,7 +898,8 @@ static void add_values(Table *table, const App *app, const char *field, const St
   free(more);
 }
 
-/* Adds rows as "name version" values, and frees them. */
+/* Adds rows as "name version" values, and frees them. command shows them all if there are many;
+ * NULL: there is none, so all are shown. */
 static void add_row_values(Table *table, const App *app, const char *field, Rows *rows, const char *command,
                            const char *name) {
   enum { MOST_ON_TERMINAL = 20 };
@@ -913,8 +914,8 @@ static void add_row_values(Table *table, const App *app, const char *field, Rows
     list_add(&values, value);
     free(value);
   }
-  char *full_command = str_format("n$ %s %s", command, name);
-  add_values(table, app, field, &values, MOST_ON_TERMINAL, full_command);
+  char *full_command = command ? str_format("n$ %s %s", command, name) : NULL;
+  add_values(table, app, field, &values, command ? MOST_ON_TERMINAL : 0, full_command);
   free(full_command);
   list_free(&values);
   rows_free(rows);
@@ -1004,12 +1005,18 @@ int command_info(const App *app, int argc, char **argv) {
   }
 
   Table *table = table_new(2);
+  Rows build = {0};
   const char *version = "", *full_name = "";
   add_field(table, "name", name);
   for (char *row; (row = str_next(&rest, '\n'));) {
     const char *field = str_next(&row, '\t');
     if (!row) continue;
     if (strcmp(field, "version") == 0) version = row;
+    if (strcmp(field, "build") == 0) {
+      const char *tool = str_next(&row, '\t');
+      rows_add(&build, tool, row ? row : "", "");
+      continue;
+    }
     if (strcmp(field, "fullname") == 0) full_name = row;
     else if (strcmp(field, "path") != 0) add_field(table, field, row);
   }
@@ -1025,6 +1032,7 @@ int command_info(const App *app, int argc, char **argv) {
                                   : mark == MARK_AUTOMATIC ? "yes, automatic" : "yes");
   if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
   if (package && !add_installed_fields(table, app, &installed, package, name)) code = ERROR;
+  add_row_values(table, app, "build dependencies", &build, NULL, name);
   Rows users = {0};
   bool is_there = false;
   char *pname = wanted_pname(app, package, name);

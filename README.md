@@ -73,20 +73,22 @@ procps           4.0.7   bin/uptime   hidden
 
 ```console
 $ n$ info ripgrep
-name                ripgrep
-version             15.2.0
-description         Utility that combines the usability of The Silver Searcher with the raw speed of grep
-homepage            https://github.com/BurntSushi/ripgrep
-licence             Unlicense OR MIT
-command             rg
-from                nixpkgs
-installed           yes, manual
-binaries            rg
-path                /nix/store/y6aiwsx3n0z6nnbg0bcmg3dz9va2sd5p-ripgrep-15.2.0
-size                6.7 MiB
-with dependencies   55.7 MiB
-depends on          gcc 16.2.0 (lib), glibc 2.44-79, pcre2 10.49
-dependent           claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
+name                 ripgrep
+version              15.2.0
+description          Utility that combines the usability of The Silver Searcher with the raw speed of grep
+homepage             https://github.com/BurntSushi/ripgrep
+licence              Unlicense OR MIT
+command              rg
+from                 nixpkgs
+installed            yes, manual
+binaries             rg
+path                 /nix/store/y6aiwsx3n0z6nnbg0bcmg3dz9va2sd5p-ripgrep-15.2.0
+size                 6.7 MiB
+with dependencies    55.7 MiB
+depends on           gcc 16.2.0 (lib), glibc 2.44-79, pcre2 10.49
+build dependencies   auditable-cargo 1.99.1, cargo 1.99.1, pcre2 10.49, pkg-config-wrapper 0.29.2,
+                     rustc-wrapper 1.99.1
+dependent            claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
 ```
 
 **List what depends on a package:**

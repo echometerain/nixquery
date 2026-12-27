@@ -249,9 +249,13 @@ For an installed package it also prints:
 | `size`, `with dependencies` | of its own outputs, and of everything it needs |
 | `depends on` | as `deps` |
 
+`build dependencies` are the packages that nixpkgs declares for building it (`nativeBuildInputs`,
+`buildInputs` and the like), installed or not. Setup scripts, which have no version, are left out.
+They belong to the version in nixpkgs, and do not count in `with dependencies`.
+
 `dependent` is as `deps-on`, and is also shown for a package that is only a dependency. When
 piped, a field with several values has one row for each. On a terminal they are joined, and only
-the first 20 dependencies and dependents are shown.
+the first 20 of `depends on` and `dependent` are shown.
 
 `deps` lists direct runtime dependencies. For a package that is not
 installed it asks the binary cache, which needs internet.
