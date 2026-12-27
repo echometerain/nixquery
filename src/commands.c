@@ -901,7 +901,7 @@ static void add_values(Table *table, const App *app, const char *field, const St
     for (size_t i = 0; i < values->count; i++) add_field(table, field, values->items[i]);
     return;
   }
-  enum { LABEL_WIDTH = 23, LEAST_WIDTH = 30 };
+  enum { LABEL_WIDTH = 25, LEAST_WIDTH = 30 };
   size_t width = (size_t)(app->ui.width > LABEL_WIDTH + LEAST_WIDTH ? app->ui.width - LABEL_WIDTH : LEAST_WIDTH);
   size_t count = limit && values->count > limit ? limit : values->count;
   char *line = str_copy("");
@@ -982,7 +982,7 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
                                  const char *name) {
   StrList providers = {0}; /* of its files: this package, or those that hide it */
   add_files(table, app, installed, package, "bin", NULL, "binaries", &providers);
-  add_files(table, app, installed, package, DESKTOP_FOLDER, DESKTOP_SUFFIX, "desktop entry", &providers);
+  add_files(table, app, installed, package, DESKTOP_FOLDER, DESKTOP_SUFFIX, "desktop entries", &providers);
   for (size_t i = 0; i < installed->count; i++) {
     const Package *other = &installed->items[i];
     if (other == package || strcmp(other->pname, package->pname) != 0) continue;

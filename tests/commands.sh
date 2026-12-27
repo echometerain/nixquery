@@ -552,6 +552,10 @@ version in use${t}162.0.1
 path${t}$NIX_STORE_DIR/${hash}20-firefox-163.0
 size${t}20971520
 with dependencies${t}20971520"
+run info 'tools#calc'
+has_text "info: desktop entries" "$out" "
+desktop entries${t}org.gnome.Calculator.desktop
+"
 run info openssl
 is "info: only a dependency" "$out" "name${t}openssl
 version${t}3.5.1

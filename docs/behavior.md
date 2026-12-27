@@ -91,7 +91,7 @@ If two installed packages have the same file, only one of them is used. The othe
 
 | Hidden | `list` | `has` | `info` |
 |---|---|---|---|
-| Some of its files | shown as usual | file marked `hidden` | `hidden binaries`, `hidden desktop entry` |
+| Some of its files | shown as usual | file marked `hidden` | `hidden binaries`, `hidden desktop entries` |
 | All its commands and desktop entries, and no profile refers to it | marked `hidden` | file marked `hidden` | the same |
 
 About packages marked `hidden` in `list`:
