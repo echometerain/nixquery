@@ -10,6 +10,7 @@
 typedef struct {
   StrList manual; /* sorted names, with and without version, of manually installed packages */
   StrList sources; /* sorted; see source_find */
+  StrList unused;  /* "system|home<TAB>store path..." of configured packages that are not in the profiles */
   bool system, home; /* whether those parts of the configuration could be read */
   char *managed;   /* what they belong to: see Installed; NULL if unknown */
   StrList packages; /* the installed packages, as written by installed_rows... */

@@ -256,18 +256,32 @@ static char *host_name(void) {
   return str_copy(name);
 }
 
+/* The names of the packages in the profiles, one per line, for manual.nix. */
+static char *names_in_profiles(const Installed *installed) {
+  Buffer names = {0};
+  for (size_t i = 0; i < installed->count; i++) {
+    const Package *package = &installed->items[i];
+    if (package->hidden) continue;
+    char *name = str_format("%s%s%s\n", package->pname, *package->version ? "-" : "", package->version);
+    buffer_add(&names, name, strlen(name));
+    free(name);
+  }
+  return buffer_text(&names);
+}
+
 /* The rows of manual.nix. NULL after printing why it failed. */
-static char *read_manual(const char *flake) {
+static char *read_manual(const char *flake, const Installed *installed) {
   if (!*flake) return str_copy("");
-  char *host = host_name(), *user = user_name(), *problem = NULL;
-  NixArg args[] = {{"flake", flake}, {"host", host}, {"user", user}};
+  char *host = host_name(), *user = user_name(), *names = names_in_profiles(installed), *problem = NULL;
+  NixArg args[] = {{"flake", flake}, {"host", host}, {"user", user}, {"installed", names}};
   /* Nearly all of the time goes into evaluating the configuration, and Nix does not say how far it is. */
   Spinner spinner = spinner_start("Reading the configuration…");
-  Running running = run_nix_file_start("manual.nix", args, 3);
+  Running running = run_nix_file_start("manual.nix", args, 4);
   char *rows = run_nix_file_finish(&running, &(Watcher){.tick = tick_spinner, .context = &spinner}, &problem);
   spinner_end(&spinner);
   if (!rows) ui_warn("cannot read %s: %s", flake, problem);
   free(problem);
+  free(names);
   free(host);
   free(user);
   return rows;
@@ -286,6 +300,7 @@ static void write_installed(const char *key, const Known *known, const Installed
   if (known->system) add_row(&rows, "known", "system");
   if (known->home) add_row(&rows, "known", "home");
   for (size_t i = 0; i < known->manual.count; i++) add_row(&rows, "manual", known->manual.items[i]);
+  for (size_t i = 0; i < known->unused.count; i++) add_row(&rows, "unused", known->unused.items[i]);
   installed_rows(installed, &rows);
   cache_write(INSTALLED_FILE, key, rows.text);
   free(rows.text);
@@ -299,7 +314,7 @@ void update_installed(const Config *config) {
     Installed installed = installed_load(&known);
     /* The marks and sources stay the same if only the user's own profile has changed. */
     bool current = known.managed && strcmp(known.managed, installed.managed) == 0;
-    char *manual = current || installed.failed ? NULL : read_manual(config->flake);
+    char *manual = current || installed.failed ? NULL : read_manual(config->flake, &installed);
     if (manual) {
       known_free(&known);
       known = known_read(manual);

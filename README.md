@@ -169,7 +169,8 @@ nix develop
 meson setup build && meson test -C build
 ```
 
-The design is described in `docs/specs`.
+[docs/behavior.md](docs/behavior.md) explains how `n$` decides what to show, and its limits. The
+design is described in `docs/specs`.
 
 ## Licence
 

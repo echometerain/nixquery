@@ -2,10 +2,12 @@
 # each one comes from. Rows:
 #   manual <name> <pname>
 #   from <name> <pname> <flake input> <package set>      (either may be empty: unknown)
+#   unused system|home <store path>...                   (one per output; it is not in a profile)
 #   known system|home      (that part of the configuration could be read)
-# Store paths are not used: Nix would have to work out how to build everything, which takes
-# three times as long.
-{ flake, host, user }:
+# Store paths are used only for the few packages that are not in "installed", the names in the
+# profiles, one per line: Nix would have to work out how to build everything, which takes three
+# times as long.
+{ flake, host, user, installed ? "" }:
 let
   c = import ./common.nix;
   f = builtins.getFlake flake;
@@ -81,11 +83,22 @@ let
     (if manual then c.row ([ "manual" ] ++ names) else "")
       + c.row ([ "from" ] ++ names ++ [ (inputOf package) (setOf package) ]);
 
+  isInstalled = let names = builtins.listToAttrs (map (name: { inherit name; value = true; })
+      (builtins.filter builtins.isString (builtins.split "\n" installed)));
+    in p: names ? ${c.plain (p.name or "")};
+  # The outputs that a profile would get.
+  outputsOf = p: c.try [ ] (map c.plain (if p.outputSpecified or false then [ p.outPath ]
+    else map (o: p.${o}.outPath) (p.meta.outputsToInstall or [ "out" ])));
+  unused = origin: packages: builtins.concatStringsSep "" (map ({ package, ... }:
+    let paths = outputsOf package; in if paths == [ ] then "" else c.row ([ "unused" origin ] ++ paths))
+    (builtins.filter ({ package, ... }: !isInstalled package) packages));
+
   systemOption = opts.environment.systemPackages or null;
   homeOption = homeOpts.home.packages or null;
-  packages = (if systemOption == null then [ ] else chosen systemOption)
-    ++ (if userOpts ? packages then chosen userOpts.packages else [ ])
-    ++ (if homeOption == null then [ ] else chosen homeOption);
-in builtins.concatStringsSep "" (map describe packages)
+  systemPackages = (if systemOption == null then [ ] else chosen systemOption)
+    ++ (if userOpts ? packages then chosen userOpts.packages else [ ]);
+  homePackages = if homeOption == null then [ ] else chosen homeOption;
+in builtins.concatStringsSep "" (map describe (systemPackages ++ homePackages))
+  + unused "system" systemPackages + unused "home" homePackages
   + (if systemOption == null then "" else c.row [ "known" "system" ])
   + (if homeOption == null then "" else c.row [ "known" "home" ])

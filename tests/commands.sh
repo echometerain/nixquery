@@ -86,7 +86,8 @@ is "sources: a flake input" "$(source_of gnome-calculator)" "tools/"
 is "sources: a set, from Home Manager" "$(source_of htop)" "nixpkgs/kdePackages"
 is "sources: unknown" "$(source_of procps)" "/"
 run_list
-is "list, piped" "$out" "coreutils-full${t}9.12${t}automatic
+is "list, piped" "$out" "busybox${t}1.36${t}automatic
+coreutils-full${t}9.12${t}automatic
 cowsay${t}3.8.4${t}manual
 curl${t}8.17.0${t}manual
 firefox${t}162.0.1${t}automatic
@@ -109,18 +110,18 @@ is "list on a terminal" "$out" "coreutils-full   9.12         14.0 MiB          
 cowsay           3.8.4    *   16.0 MiB          system
 curl             8.17.0   *   25.0 MiB   pkgs   system"
 run list ripgrep
-is "list: size, set and source" "$out" "ripgrep${t}15.2.0${t}manual${t}12582912${t}pkgs${t}system"
+is "list: size, set and source" "$out" "ripgrep${t}15.2.0${t}manual${t}12582912${t}pkgs${t}system${t}"
 run list jq
-is "list: the size of all outputs" "$out" "jq${t}1.7${t}automatic${t}23068672${t}${t}system
-jq${t}1.8.2${t}automatic${t}22020096${t}${t}system"
+is "list: the size of all outputs" "$out" "jq${t}1.7${t}automatic${t}23068672${t}${t}system${t}
+jq${t}1.8.2${t}automatic${t}22020096${t}${t}system${t}"
 run list --size '*o*p*'
 is "list --size" "$(printf '%s' "$out" | cut -f 1)" "$(printf '%s\n' htop procps)"
 run list --source --size
 is "list --source --size" "$(printf '%s' "$out" | cut -f 1,2,6 | head -5)" "htop${t}3.4.1${t}home-manager
 firefox${t}163.0${t}profile
+busybox${t}1.36${t}system
 curl${t}8.17.0${t}system
-jq${t}1.7${t}system
-jq${t}1.8.2${t}system"
+jq${t}1.7${t}system"
 is "list --source: a flake input" "$(printf '%s' "$out" | tail -1 | cut -f 1,6)" "gnome-calculator${t}tools"
 run_tty list --set '*c*u*'
 is "list --set on a terminal" "$out" "pkgs: 1 package, 25.0 MiB
@@ -133,8 +134,19 @@ run_tty list --set --source htop
 is "list --set --source on a terminal" "$out" "home-manager, kdePackages: 1 package, 21.0 MiB
 htop   3.4.1   21.0 MiB   kdePackages   home-manager"
 run list --deps --size openssl
-is "list --deps: sizes are added up" "$out" "openssl${t}3.0.18${t}dependency${t}55574528${t}${t}
-openssl${t}3.5.1${t}dependency${t}47185920${t}${t}"
+is "list --deps: sizes are added up" "$out" "openssl${t}3.0.18${t}dependency${t}55574528${t}${t}${t}
+openssl${t}3.5.1${t}dependency${t}47185920${t}${t}${t}"
+run list busybox
+is "list: a completely hidden package" "$out" "busybox${t}1.36${t}automatic${t}84934656${t}pkgs${t}system${t}hidden"
+run_tty list busybox
+is "list: hidden, on a terminal" "$out" "busybox   1.36   81.0 MiB   pkgs   system   hidden"
+run has ls
+is "has: a completely hidden package" "$out" "coreutils-full${t}9.12${t}bin/ls${t}
+busybox${t}1.36${t}bin/ls${t}hidden"
+run path busybox
+is "path: a completely hidden package" "$out" "$NIX_STORE_DIR/${hash}40-busybox-1.36-bin"
+run used-by busybox
+has_text "used-by: a completely hidden package" "$err" "no installed package needs busybox"
 run_list --manual
 is "list --manual" "$out" "cowsay${t}3.8.4${t}manual
 curl${t}8.17.0${t}manual
@@ -173,6 +185,18 @@ is "a rebuild: old marks are used if new ones cannot be read" "$out" "ripgrep${t
 unset STUB_FAIL
 NIXQUERY_PROFILES=$system_and_user
 run_list
+
+export STUB_LOG=$base/log
+: > "$STUB_LOG"
+rm "$installed"
+run_list
+has_text "list: tells Nix what is in the profiles" "$(cat "$STUB_LOG")" "
+ripgrep-15.2.0
+"
+rm "$installed"; : > "$STUB_LOG"
+unset STUB_LOG
+run_list
+is "list: hidden packages are found again" "$out" "$listed"
 
 section "path"
 run path jq

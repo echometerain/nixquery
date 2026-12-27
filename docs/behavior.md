@@ -1,0 +1,169 @@
+# How n$ behaves
+
+Details that can matter when a result surprises you. `man 'n$'` describes the commands and
+options; this file describes how `n$` decides what to show.
+
+## Which packages count as installed
+
+A package is installed if it is in one of these profiles. They are read in this order, and those
+that do not exist are skipped:
+
+1. `/run/current-system/sw` (NixOS, nix-darwin)
+2. `/etc/profiles/per-user/$USER` (NixOS, nix-darwin)
+3. `~/.nix-profile`
+4. `~/.local/state/nix/profile`
+5. `/nix/var/nix/profiles/default`
+
+- Home Manager's packages are found inside whichever of these contains them.
+- Dependencies are not installed packages. `n$ list --deps` adds them.
+- Files that a NixOS or Home Manager module generates, such as `autostart-ibus-daemon`, are listed
+  too. They often have no version or package set.
+- Packages from apt, dnf or Homebrew are not shown.
+
+### Names and versions
+
+Names and versions come from the store path. The version starts at the first `-` that is followed
+by a digit. The outputs of one package (`jq-1.8.2-bin`, `jq-1.8.2-man`) are shown as one.
+
+An unusual ending stays in the version, so one package can take two lines: `shadow 4.20.4` and
+`shadow 4.20.4-su`.
+
+## Manually installed packages
+
+| Package | Mark |
+|---|---|
+| Added by your own configuration files | manual |
+| Added by a module of NixOS, nix-darwin or Home Manager | automatic |
+| Brought into the profile by another package | automatic, unless you added it too |
+| Installed with `nix profile` or `nix-env` | manual |
+| In the default profile only | automatic |
+
+- A program enabled with an option (`programs.git.enable = true`) is automatic, because a module
+  adds the package.
+- Packages are compared by name and version, or by name alone if the configuration has changed
+  since the last rebuild.
+- If the configuration cannot be read, or is not a flake, system and Home Manager packages have no
+  mark.
+
+## Hidden packages
+
+If two installed packages have the same file, only one of them is used. The other is hidden.
+
+| Hidden | `list` | `has` | `info` |
+|---|---|---|---|
+| Some of its files | shown as usual | file marked `hidden` | `hidden binary`, `hidden desktop entry` |
+| All its commands and desktop entries, and no profile refers to it | marked `hidden` | file marked `hidden` | the same |
+
+About packages marked `hidden` in `list`:
+
+- They are found by comparing your configuration with the profiles, so only for system and Home
+  Manager packages, and only after `n$ list` has run once.
+- Packages without commands or desktop entries, such as fonts, are left out if no profile refers
+  to them. `n$` cannot tell whether they are hidden or simply not linked.
+- Nothing protects them from garbage collection. Once deleted, they are no longer shown.
+
+`has` uses the first profile that has the file, in the order of your `PATH`, then in the order
+above.
+
+## Which package `path` chooses
+
+`n$ path NAME` accepts an attribute name or the name shown by `n$ list`, exactly as written. If
+several installed packages match, the first difference in this list decides:
+
+1. A package that is not marked `hidden` in `list`.
+2. A package whose attribute is exactly NAME.
+3. A manually installed package.
+4. The first profile, in the order above.
+5. The first store path alphabetically, which starts with the hash and so is arbitrary.
+
+The path goes to stdout; a note on stderr names the others. `deps` and `used-by` choose in the same
+way, without a note.
+
+Of a package with several outputs, `path` prints the one that contains `bin`, else the main one.
+`--output NAME` selects another.
+
+Step 2 needs the package list, which `n$ search` makes. Step 3 needs `n$ list` to have run once,
+except for `nix profile` packages.
+
+## Attributes of installed packages
+
+The package list has no store paths, so an installed package gets the attribute that fits best:
+
+1. For a flake input's package, the one with the same store path.
+2. The attribute that equals its name.
+3. One with the same name and version.
+4. One with the same name.
+
+If several fit equally well, the shortest is used, then the first alphabetically. The `[installed]`
+mark in `search` depends on this, so it can be on another attribute than the one you installed.
+
+## Package set and source in `list`
+
+- **Source** is the flake input, or `system`, `home-manager`, `profile` or `default` for packages
+  from nixpkgs or of unknown origin.
+- **Set** is where the package's name leads to that same package: `pkgs` for the top level, else
+  one of about 20 common sets such as `kdePackages`.
+- Wrappers are also looked up under shorter names: `gcc-wrapper` as `gcc` or `gcc14`.
+- The set stays empty if the attribute is named differently (`texinfo-interactive` is
+  `texinfoInteractive`), and for packages from other flake inputs.
+- **Size** is that of the package's own installed outputs, without its dependencies.
+
+## Search
+
+Every word must match. Case is ignored.
+
+| Word | Matches |
+|---|---|
+| `emacs` | names and descriptions at the top level; only the package's own name inside a set |
+| `emacsPackages.ben` | names in that set |
+| `emacsPackages.` | the whole set |
+| `zen-browser#` | everything from that flake input |
+| `python3*` | whole names only, not descriptions |
+
+**Order:** exact name, name that starts with the word, name that contains it, description. With
+several words, the worst match counts. Then the top level comes before sets, then alphabetical
+order.
+
+**Typos** are corrected only if nothing matches: one edit for words of 4 to 7 letters, two for
+longer words, none for shorter ones. Swapping two neighbouring letters is one edit. Words with `*`
+or `?` are not corrected.
+
+**Duplicates:** the same name and version in several sets is shown once, with the shortest
+attribute, unless a word contains `.` or `#`.
+
+**Limit:** 20 results on a terminal, all when piped.
+
+**Published list:** on NixOS the list was made on x86_64 Linux. It has `python314Packages` but not
+the aliases `python3Packages`, `luaPackages` and `coqPackages`. `n$ info` knows the aliases.
+
+## When data is updated
+
+| Data | Updated |
+|---|---|
+| Installed packages | by `n$ list`, when a profile has changed |
+| Package list, on NixOS | by `n$ search`, when the system's nixpkgs has changed |
+| Package list, elsewhere or with a custom nixpkgs | only by `n$ search --update` |
+| Packages of flake inputs | by `n$ search`, when `flake.lock` has changed |
+
+- After a rebuild, `n$ list` reads the configuration again, which takes a few seconds. After
+  `nix profile` or `nix-env` it only reads the profiles.
+- Other commands always see the current profiles, but marks, sources and hidden packages can be out
+  of date until `n$ list` runs. The NixOS and Home Manager modules run it after each rebuild.
+- If you change the configuration without rebuilding, `n$ list` does not notice.
+- Files in `~/.cache/nixquery` can be deleted at any time, and another version of `n$` does not use
+  them. They are made again as in the table, so outside NixOS or with a custom nixpkgs, run
+  `n$ search --update`.
+
+## Network and store
+
+- `search` downloads the package list on NixOS, and `deps` asks cache.nixos.org about packages that
+  are not installed.
+- `n$` never installs or builds anything. If Nix does not have the source of nixpkgs or of a flake
+  input yet, Nix downloads it to the store.
+
+## Output
+
+- On a terminal, columns are aligned and descriptions are cut to the window width.
+- When piped, fields are separated by tabs and nothing is cut or left out. New columns are only
+  ever added at the end.
+- Exit codes: 0 found, 1 nothing found, 2 error.

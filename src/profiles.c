@@ -1,8 +1,10 @@
 #include "profiles.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <yyjson.h>
 
 #include "config.h"
@@ -258,12 +260,21 @@ char *profiles_identity(void) {
   return identity;
 }
 
-/* Writes "package, origin, mark, input, set, size, pname, version, store path..." rows. */
+static void package_free(Package *package) {
+  free(package->attribute);
+  free(package->input);
+  free(package->set);
+  free(package->pname);
+  free(package->version);
+  list_free(&package->paths);
+}
+
+/* Writes "package, origin, mark, input, set, size, pname, version, hidden, store path..." rows. */
 void installed_rows(const Installed *installed, Buffer *rows) {
   for (size_t i = 0; i < installed->count; i++) {
     const Package *package = &installed->items[i];
-    char *row = str_format("package\t%d\t%d\t%s\t%s\t%lld\t%s\t%s", (int)package->origin, (int)package->mark,
-                           package->input, package->set, package->size, package->pname, package->version);
+    char *row = str_format("package\t%d\t%d\t%s\t%s\t%lld\t%s\t%s\t%d", (int)package->origin, (int)package->mark,
+                           package->input, package->set, package->size, package->pname, package->version, package->hidden);
     buffer_add(rows, row, strlen(row));
     free(row);
     for (size_t j = 0; j < package->paths.count; j++) {
@@ -274,9 +285,13 @@ void installed_rows(const Installed *installed, Buffer *rows) {
   }
 }
 
+static bool exists(const char *path) {
+  return access(path, F_OK) == 0;
+}
+
 static void add_row(Installed *installed, const char *row) {
-  char *copy = str_copy(row), *rest = copy, *field[7];
-  for (int i = 0; i < 7; i++) field[i] = str_next(&rest, '\t');
+  char *copy = str_copy(row), *rest = copy, *field[8];
+  for (int i = 0; i < 8; i++) field[i] = str_next(&rest, '\t');
   if (rest) {
     Package package = {
       .input = str_copy(field[2]),
@@ -286,10 +301,14 @@ static void add_row(Installed *installed, const char *row) {
       .version = str_copy(field[6]),
       .origin = (Origin)(*field[0] - '0'),
       .mark = (Mark)(*field[1] - '0'),
+      .hidden = *field[7] == '1',
     };
-    for (const char *path; (path = str_next(&rest, '\t'));) list_add(&package.paths, path);
+    /* No profile keeps a hidden package from being garbage-collected. */
+    for (const char *path; (path = str_next(&rest, '\t'));)
+      if (!package.hidden || exists(path)) list_add(&package.paths, path);
     installed->items = mem_resize(installed->items, installed->count + 1, sizeof *installed->items);
-    installed->items[installed->count++] = package;
+    if (package.paths.count) installed->items[installed->count++] = package;
+    else package_free(&package);
   }
   free(copy);
 }
@@ -306,6 +325,52 @@ static bool read_sizes(Installed *installed) {
   return succeeded;
 }
 
+static bool in_a_profile(const Installed *installed, const char *file) {
+  bool found = false;
+  for (size_t i = 0; !found && i < installed->profiles.count; i++) {
+    char *path = str_format("%s/%s", installed->profiles.items[i], file);
+    found = exists(path);
+    free(path);
+  }
+  return found;
+}
+
+/* Counts the commands or desktop entries in a folder of a store path, and those that a profile has too. */
+static void count_files(const Installed *installed, const char *path, const char *folder, int *all, int *provided) {
+  char *full = str_format("%s/%s", path, folder);
+  DIR *entries = opendir(full);
+  for (struct dirent *entry; entries && (entry = readdir(entries));) {
+    if (*entry->d_name == '.') continue;
+    char *file = str_format("%s/%s", folder, entry->d_name);
+    ++*all;
+    if (in_a_profile(installed, file)) ++*provided;
+    free(file);
+  }
+  if (entries) closedir(entries);
+  free(full);
+}
+
+/* Adds a package that no profile refers to, from a Known's unused, if that is because others
+ * provide all its commands and desktop entries. Else it has none, or is not linked or not there yet. */
+static void add_if_hidden(Installed *installed, const Known *known, const char *unused) {
+  char *copy = str_copy(unused), *rest = copy;
+  Origin origin = strcmp(str_next(&rest, '\t'), "home") == 0 ? FROM_HOME_MANAGER : FROM_SYSTEM;
+  StrList paths = {0};
+  int all = 0, provided = 0;
+  for (const char *path; (path = str_next(&rest, '\t'));) {
+    if (!exists(path) || installed_owner(installed, path)) continue;
+    list_add(&paths, path);
+    count_files(installed, path, "bin", &all, &provided);
+    count_files(installed, path, "share/applications", &all, &provided);
+  }
+  size_t first = installed->count;
+  for (size_t i = 0; all > 0 && provided == all && i < paths.count; i++)
+    add_path(installed, first, known, &(StrList){0}, origin, paths.items[i]);
+  for (size_t i = first; i < installed->count; i++) installed->items[i].hidden = true;
+  list_free(&paths);
+  free(copy);
+}
+
 Installed installed_load(const Known *known) {
   Origin from[PROFILE_COUNT];
   Installed installed = {.profiles = active_profiles(from)};
@@ -320,20 +385,14 @@ Installed installed_load(const Known *known) {
     if (from[i] == FROM_SYSTEM) add_managed(&installed, profile);
     installed.failed = !add_references(&installed, installed.count, known, from[i], profile);
   }
+  for (size_t i = 0; i < known->unused.count && !installed.failed; i++)
+    add_if_hidden(&installed, known, known->unused.items[i]);
   if (!installed.failed) installed.failed = !read_sizes(&installed);
   return installed;
 }
 
 void installed_free(Installed *installed) {
-  for (size_t i = 0; i < installed->count; i++) {
-    Package *package = &installed->items[i];
-    free(package->attribute);
-    free(package->input);
-    free(package->set);
-    free(package->pname);
-    free(package->version);
-    list_free(&package->paths);
-  }
+  for (size_t i = 0; i < installed->count; i++) package_free(&installed->items[i]);
   free(installed->items);
   list_free(&installed->profiles);
   free(installed->managed);
@@ -359,7 +418,7 @@ const Package *installed_find(const Installed *installed, const char *name, StrL
     const Package *package = &installed->items[i];
     if (!is_called(package, name)) continue;
     bool exact = package->attribute && strcmp(package->attribute, name) == 0;
-    int score = 2 * exact + (package->mark == MARK_MANUAL);
+    int score = 4 * !package->hidden + 2 * exact + (package->mark == MARK_MANUAL);
     if (score <= best_score) continue;
     best = package;
     best_score = score;

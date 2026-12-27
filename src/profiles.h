@@ -19,6 +19,7 @@ typedef struct {
   char *set;   /* its package set there, such as "kdePackages"; "pkgs": top level; "" if unknown */
   Mark mark;
   long long size; /* of its own outputs together, in bytes */
+  bool hidden;    /* in the configuration, but other packages provide all its commands and desktop entries */
 } Package;
 
 typedef struct {

@@ -83,10 +83,16 @@ cups        2.4.20        8.9 MiB    pkgs   system
 ripgrep     15.2.0    *   6.7 MiB    pkgs   system
 ```
 
-The last columns are the size of the package itself (all its installed outputs, without what
+The next columns are the size of the package itself (all its installed outputs, without what
 it needs), its package set, and its source: a flake input other than nixpkgs, else `system`,
 `home-manager`, `profile` or `default`. Set and source are empty if unknown, as for
-dependencies.
+dependencies. The last column is `hidden` for a completely hidden package.
+
+**Hidden packages.** A profile refers to a package only if it has a link to one of its files. So
+a package that loses all its files to others is in the configuration, but not in the profile.
+`list` finds these by comparing the two. Such a package is shown as `hidden` if it has commands
+or desktop entries and a profile has all of them, from other packages. Otherwise it is left out,
+because it may have nothing that is linked, or not be there until the next rebuild.
 
 | Option | Effect |
 |---|---|
@@ -209,7 +215,7 @@ $ "$(n$ path firefox)/bin/firefox"
   There is no typo matching and there are no suggestions.
 - Only the path is written to stdout. If the package is not installed, nothing is
   written there, an error goes to stderr, and the exit code is 1.
-- If several installed packages match, it prefers an exact attribute name, then a
+- If several installed packages match, it prefers one that is not completely hidden, then an exact attribute name, then a
   manually installed package, then the first profile in the order below, then the first
   store path alphabetically. A note on stderr says which one was used and what the
   others were. Until `n$ list` has run once, which system and Home Manager packages were
@@ -279,7 +285,7 @@ source's hash if there are uncommitted changes.
 |---|---|---|---|
 | `packages.tsv` | nixpkgs setting, revision | available packages: attribute, pname, version, description | `search` |
 | `inputs.tsv` | configuration flake, hash of its `flake.lock` | packages of flake inputs, and their store paths | `search` |
-| `installed.tsv` | configuration flake, resolved profiles | installed packages: origin, mark, flake input, package set, size, pname, version, store paths; and what is manually installed | `list`, also after a rebuild |
+| `installed.tsv` | configuration flake, resolved profiles | installed packages: origin, mark, flake input, package set, size, pname, version, hidden, store paths; what is manually installed; and the store paths of packages that are not in a profile | `list`, also after a rebuild |
 
 The installed list is separate from the package list: `list` and `has` read only the first,
 so a download never changes what they print. `search`, `info`, `path`, `deps` and `used-by`
@@ -410,7 +416,8 @@ option's `definitionsWithLocations`:
 Packages installed with `nix profile` are always manual. This includes packages
 from other inputs. A package matches by name and version or, if the configuration
 has changed since the last rebuild, by pname. Store paths are not compared: working them out took
-10 s instead of 3.5 s, and gave the same marks for all 403 packages.
+10 s instead of 3.5 s, and gave the same marks for all 403 packages. They are worked out only for
+the few packages that are not in a profile, to tell which are hidden.
 
 Measured on the development machine: 200 of 201 system packages matched an
 installed path (11 s), and reading Home Manager's took 2 s. Everything Home Manager

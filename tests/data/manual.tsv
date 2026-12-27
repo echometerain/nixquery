@@ -6,3 +6,8 @@ from	ripgrep-15.2.0	ripgrep	nixpkgs	pkgs
 from	curl-8.18.0	curl	nixpkgs	pkgs
 from	gnome-calculator-49.1	gnome-calculator	tools	
 from	htop-3.4.1	htop	nixpkgs	kdePackages
+from	busybox-1.36	busybox	nixpkgs	pkgs
+unused	system	@STORE@/00000000000000000000000000000040-busybox-1.36-bin	@STORE@/00000000000000000000000000000041-busybox-1.36-man
+unused	system	@STORE@/00000000000000000000000000000042-unlinked-1.0
+unused	system	@STORE@/00000000000000000000000000000043-no-commands-1.0
+unused	system	@STORE@/00000000000000000000000000000045-deleted-1.0

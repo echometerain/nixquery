@@ -67,6 +67,7 @@ typedef struct {
   /* Only for list: */
   long long size;
   const char *set, *source; /* NULL if unknown; they belong to the installed packages */
+  bool hidden;
 } Row;
 
 typedef struct {
@@ -124,6 +125,7 @@ static void rows_merge(Rows *rows) {
       rows->items[count++] = *row;
       continue;
     }
+    last->hidden = last->hidden && row->hidden;
     /* A package keeps its own size, whatever else of it is also a dependency. */
     if ((strcmp(row->mark, DEPENDENCY) == 0) == (strcmp(last->mark, DEPENDENCY) == 0)) last->size += row->size;
     row_free(row);
@@ -232,7 +234,7 @@ static void print_list(Rows *rows, const Arrangement *arrangement, const App *ap
   Arranged *items = mem_resize(NULL, rows->count + 1, sizeof *items);
   for (size_t i = 0; i < rows->count; i++) items[i] = (Arranged){rows->items[i], arrangement};
   qsort(items, rows->count, sizeof *items, compare_arranged);
-  Table *table = table_new(6);
+  Table *table = table_new(7);
   for (size_t i = 0; i < rows->count; i++) {
     const Row *row = &items[i].row;
     bool grouped = arrangement->by_set || arrangement->by_source;
@@ -244,7 +246,7 @@ static void print_list(Rows *rows, const Arrangement *arrangement, const App *ap
     if (app->ui.terminal && strcmp(mark, "automatic") == 0) mark = "";
     char *size = app->ui.terminal ? ui_size(row->size) : str_format("%lld", row->size);
     table_add(table, (const char *[]){row->name, row->version, mark, size, row->set ? row->set : "",
-                                      row->source ? row->source : ""}, NULL);
+                                      row->source ? row->source : "", row->hidden ? "hidden" : ""}, NULL);
     free(size);
   }
   table_print(table, &app->ui);
@@ -285,6 +287,7 @@ int command_list(const App *app, int argc, char **argv) {
     row->size = package->size;
     row->set = *package->set ? package->set : NULL;
     row->source = source_name(package);
+    row->hidden = package->hidden;
   }
   bool failed = installed.failed;
   if (dependencies && !only_manual && !failed) failed = !add_dependencies(&rows, &installed, pattern);
@@ -1003,7 +1006,7 @@ int command_used_by(const App *app, int argc, char **argv) {
   bool succeeded = !installed.failed && find_users(&installed, pname, package ? package->version : NULL, &rows, &is_there);
 
   int code = !succeeded ? ERROR : rows.count ? FOUND : NOTHING;
-  if (code == NOTHING && is_there) ui_error("no installed package needs %s", name);
+  if (code == NOTHING && (is_there || package)) ui_error("no installed package needs %s", name);
   else if (code == NOTHING) ui_error("nothing installed contains \"%s\"", name);
   rows_print(&rows, app);
   free(pname);

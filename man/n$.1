@@ -24,6 +24,9 @@ Manually installed ones are marked
 is a part of the name, or a glob if it contains
 .BR * " or " ? .
 Case is ignored.
+A package of the configuration is marked
+.B hidden
+if other packages provide all its commands and desktop entries.
 .RS
 .TP
 .B \-\-manual
@@ -169,7 +172,7 @@ Otherwise each result is one line of fields separated by tabs, with nothing cut.
 New fields are only ever added at the end.
 .TS
 l l.
-list	name, version, \fBmanual\fR / \fBautomatic\fR / \fBdependency\fR / empty, bytes, set, source
+list	name, version, \fBmanual\fR / \fBautomatic\fR / \fBdependency\fR / empty, bytes, set, source, \fBhidden\fR / empty
 search	name, version, \fBinstalled\fR / empty, description
 info	field, value; a field with several values has a row for each
 has	name, version, file, \fBhidden\fR / empty

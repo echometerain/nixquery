@@ -141,6 +141,63 @@ static void test_known(void) {
   known_free(&known);
 }
 
+/* Packages of the configuration that no profile refers to. */
+static void test_hidden(void) {
+  use_profiles("system", "missing", "user", "missing", "missing");
+  Known known = {.system = true};
+  char *rows[] = {
+    str_format("system\t%s/store/" HASH "40-busybox-1.36-bin\t%s/store/" HASH "41-busybox-1.36-man", base, base),
+    str_format("system\t%s/store/" HASH "42-unlinked-1.0", base), /* one of its commands is not in a profile */
+    str_format("system\t%s/store/" HASH "43-no-commands-1.0", base),
+    str_format("system\t%s/store/" HASH "44-firefox-150.0", base),
+    str_format("system\t%s/store/" HASH "45-deleted-1.0", base),
+    str_format("system\t%s/store/" HASH "12-ripgrep-15.2.0", base), /* is in a profile after all */
+  };
+  for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
+    list_add(&known.unused, rows[i]);
+    free(rows[i]);
+  }
+  list_add(&known.manual, "firefox-150.0");
+
+  Installed all = installed_load(&known);
+  const Package *busybox = find(&all, "busybox", "1.36"), *rg = find(&all, "ripgrep", "15.2.0");
+  CHECK(busybox && busybox->hidden && busybox->paths.count == 2 && busybox->mark == MARK_AUTOMATIC);
+  CHECK(rg && !rg->hidden);
+  CHECK(!find(&all, "unlinked", "1.0") && !find(&all, "no-commands", "1.0") && !find(&all, "deleted", "1.0"));
+  check_find(&all, "firefox", HASH "20-firefox-163.0", 2);
+
+  /* Any other installed package is preferred, even one that was not manually installed. */
+  use_profiles("system", "missing", "missing", "missing", "missing");
+  Installed system_only = installed_load(&known);
+  check_find(&system_only, "firefox", HASH "13-firefox-162.0.1", 1);
+  installed_free(&system_only);
+
+  /* Read back, unless it has been garbage-collected since. */
+  Buffer written = {0};
+  installed_rows(&all, &written);
+  char *rest = written.text;
+  for (char *row; (row = str_next(&rest, '\n'));)
+    if (*row) list_add(&known.packages, row + strlen("package\t"));
+  known.identity = str_copy(all.identity);
+  use_profiles("system", "missing", "user", "missing", "missing");
+  Installed again = installed_load(&known);
+  busybox = find(&again, "busybox", "1.36");
+  CHECK(again.count == all.count && busybox && busybox->hidden);
+  installed_free(&again);
+  char *path = store(HASH "44-firefox-150.0"), *moved = str_format("%s.moved", path);
+  CHECK(rename(path, moved) == 0);
+  again = installed_load(&known);
+  CHECK(again.count == all.count - 1 && !find(&again, "firefox", "150.0"));
+  CHECK(rename(moved, path) == 0);
+
+  free(moved);
+  free(path);
+  free(written.text);
+  installed_free(&again);
+  installed_free(&all);
+  known_free(&known);
+}
+
 /* What nix profile notes down. */
 static void test_manifest(void) {
   char *path = store(HASH "05-user-environment/manifest.json");
@@ -181,6 +238,7 @@ int main(void) {
 
   test_nothing_known();
   test_known();
+  test_hidden();
   test_manifest();
 
   command = str_format("rm -r '%s'", base);

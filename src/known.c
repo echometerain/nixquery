@@ -24,11 +24,11 @@ const char *source_find(const StrList *sources, const char *key) {
   return NULL;
 }
 
-/* The sources in an "origin, mark, input, set, size, pname, version, store path..." row, which
+/* The sources in an "origin, mark, input, set, size, pname, version, hidden, store path..." row, which
  * are still right after a change to another profile. */
 static void add_package_sources(Known *known, const char *row) {
-  char *copy = str_copy(row), *rest = copy, *field[7];
-  for (int i = 0; i < 7; i++) field[i] = str_next(&rest, '\t');
+  char *copy = str_copy(row), *rest = copy, *field[8];
+  for (int i = 0; i < 8; i++) field[i] = str_next(&rest, '\t');
   for (const char *path; (path = str_next(&rest, '\t'));) source_add(&known->sources, path, field[2], field[3]);
   free(copy);
 }
@@ -39,6 +39,10 @@ static void add_row(Known *known, char *row) {
   if (strcmp(kind, "package") == 0) {
     list_add(&known->packages, row);
     add_package_sources(known, row);
+    return;
+  }
+  if (strcmp(kind, "unused") == 0) {
+    list_add(&known->unused, row);
     return;
   }
   if (strcmp(kind, "managed") == 0) {
@@ -85,6 +89,7 @@ void known_free(Known *known) {
   list_free(&known->manual);
   list_free(&known->packages);
   list_free(&known->sources);
+  list_free(&known->unused);
   free(known->managed);
   free(known->identity);
 }

@@ -53,6 +53,13 @@ package 28 openssl-3.5.1-bin
 refs 27 openssl-3.0.18-bin 26 openssl-3.0.18
 refs 28 openssl-3.5.1-bin 17 openssl-3.5.1
 
+# In the configuration but not in a profile: hidden, not linked, and hidden with another version in use
+package 40 busybox-1.36-bin bin/ls
+package 41 busybox-1.36-man share/man/man1/ls.1
+package 42 unlinked-1.0 bin/unlinked bin/ls
+package 43 no-commands-1.0 etc/no-commands
+package 44 firefox-150.0 bin/firefox
+
 # The system profile
 package 1 system-path
 refs 1 system-path 10 jq-1.8.2-bin 11 jq-1.8.2-man 12 ripgrep-15.2.0 13 firefox-162.0.1 \
