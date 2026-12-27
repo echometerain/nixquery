@@ -11,7 +11,7 @@ done
 case "$1 $2" in
   search*)
     case " ${STUB_FAIL:-} " in *" search "*) echo "error: search failed" >&2; exit 1 ;; esac
-    exec sh "$TEST_DIR/data/make-search.sh" ;;
+    exec sh "$TEST_DIR/data/make-packages.sh" search ;;
   "flake metadata")
     for word; do [ "$word" = /missing ] && { echo "error: path '/missing' does not exist" >&2; exit 1; }; done
     exit 0 ;;

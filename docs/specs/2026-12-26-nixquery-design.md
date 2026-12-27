@@ -1,14 +1,14 @@
 # nixquery: design
 
-Status: approved 2026-12-26
+Status: approved 2026-12-26, revised the same day: LevelDB and the update command were
+replaced by text files that update themselves.
 
 `nixquery` is a small C program, run as `n$`, that answers the questions
 `apt list`, `apt search` and `apt-cache` answer, for Nix.
 
 **It is read-only.** It never installs, removes, builds or downloads packages, and
-never changes a profile or configuration. The only files it writes are its own:
-the index, written by `n$` with no arguments, and its settings, written by
-`n$ config`.
+never changes a profile or configuration. The only files it writes are its own: three
+text files in its cache, and its settings, written by `n$ config`.
 
 ## Goals
 
@@ -33,7 +33,6 @@ the index, written by `n$` with no arguments, and its settings, written by
 
 | Command | Purpose | apt name, also accepted |
 |---|---|---|
-| `n$` | Update the index | `update` |
 | `n$ list [PATTERN]` | List installed packages | `list --installed` |
 | `n$ list --manual` | Only packages chosen by hand | `list --manual-installed` |
 | `n$ list --deps` | Include dependencies | none |
@@ -46,25 +45,8 @@ the index, written by `n$` with no arguments, and its settings, written by
 | `n$ config` | Show or change settings | none |
 
 The names in the last column work as aliases. They are listed in the man page but
-not in `--help`. `--help` and `--version` work as usual, and an unknown command
-prints the help text and exits with 2.
-
-### n$ with no arguments
-
-Like `yay`, running `n$` alone brings everything up to date. Here that means the
-index only: packages are never upgraded. It shows each step as it runs and ends
-with a summary:
-
-```
-$ n$
-Packages             114,167 + 54,023 in extra sets
-Flake inputs         10
-Installed            393, 200 chosen by hand
-Index updated in 31 s
-```
-
-It can be interrupted at any point; the old index stays in use. `n$ --if-needed`
-does nothing if the index is up to date.
+not in `--help`. `n$` alone prints the same text as `--help`: every command with a short
+description. An unknown command prints it too, and exits with 2.
 
 ### config
 
@@ -74,8 +56,7 @@ flake     /etc/nixos        (default)
 nixpkgs   nixpkgs           (default)
 
 $ n$ config --flake ~/dotfiles
-flake     /home/me/dotfiles
-Run n$ to update the index.
+flake   /home/me/dotfiles
 ```
 
 | Option | Meaning | Default |
@@ -156,6 +137,14 @@ firefox      162.0.1  [installed]
 When piped, everything is printed unless `--limit` is given, so scripts never
 lose results silently.
 
+**Updating.** On NixOS the package list updates itself when the system's nixpkgs changes.
+With a custom nixpkgs, or outside NixOS, only `n$ search --update` updates it, with or
+without words to search for. Every search then ends with a reminder on stderr:
+
+```
+Package list last updated 12 days ago. To update it, run: n$ search --update
+```
+
 **Duplicates.** Several sets hold the same package (`python3Packages.requests`,
 `python314Packages.requests`). Without a dot in the search, results with the same
 own name and version are merged into the shortest attribute.
@@ -175,7 +164,7 @@ ripgrep      15.2.0   bin/rg
 Only files exposed to the user count: NAME must be in `bin` or `share/applications`
 of a profile. That link leads to the package. Internal files, such as
 `.firefox-wrapped`, are therefore not found, and neither are dependencies. The answer
-is always current and no index is needed.
+is always current.
 
 If other installed packages contain the same file but another one is used, they are
 listed after it and marked `hidden`:
@@ -203,12 +192,12 @@ $ "$(n$ path firefox)/bin/firefox"
 - If several installed packages match, it prefers an exact attribute name, then a
   package chosen by hand, then the first profile in the order below, then the first
   store path alphabetically. A note on stderr says which one was used and what the
-  others were. Without an index, which packages were chosen by hand is not known for
-  system and Home Manager packages, so that step only recognises `nix profile` ones.
+  others were. Until `n$ list` has run once, which system and Home Manager packages were
+  chosen by hand is not known, so that step only recognises `nix profile` ones.
 - For a package split into outputs, it prints the one containing `bin`, else the
   main one. `--output man` selects another.
-- It reads the profiles directly, so it works without an index, though then only
-  names shown by `n$ list` are recognised.
+- It works without a package list, though then only names shown by `n$ list` are
+  recognised.
 
 It never downloads a missing package; `nix build --no-link --print-out-paths` does
 that.
@@ -239,20 +228,58 @@ unknown, up to three similar names are suggested, using the typo rule above.
   hints. Columns are documented in the man page and only ever added at the end.
 - Results go to stdout. Hints, warnings and progress go to stderr.
 - Exit codes: 0 found, 1 nothing found, 2 error.
-- Errors say what to do next: `no index yet; run: n$`.
+- Errors say what to do next: `no package list yet; run: n$ search --update`.
 
 ## How it works
 
-Approach A was chosen: `n$` alone collects data by running Nix commands and
-stores it in LevelDB; the other commands read LevelDB and the profiles.
+### Files
 
-### Approaches considered
+Three text files in `${XDG_CACHE_HOME:-~/.cache}/nixquery`. The first line of each is its
+key: what it was made from. A file whose key no longer fits is made again.
 
-| | Trade-off |
-|---|---|
-| **A. Nix commands + LevelDB (chosen)** | Simple code and fast lookups; needs `n$` after an upgrade |
-| B. Nix C API + LevelDB | No JSON, but more code, tied to one Nix version |
-| C. Nix commands + text file | Least code and no locking, but every lookup scans the file |
+| File | Key | Rows | Made by |
+|---|---|---|---|
+| `packages.tsv` | nixpkgs setting, revision | available packages: attribute, pname, version, description | `search` |
+| `inputs.tsv` | configuration flake, hash of its `flake.lock` | packages of flake inputs, and their store paths | `search` |
+| `installed.tsv` | configuration flake, resolved profiles | installed packages: origin, mark, pname, version, store paths; and what is chosen by hand | `list`, also after a rebuild |
+
+The installed list is separate from the package list: `list` and `has` read only the first,
+so a download never changes what they print. `search`, `info`, `path`, `deps` and `used-by`
+compare the two to find attributes.
+
+LevelDB was used first and removed: `search` reads every package anyway, 150,000 lines take
+about 40 ms, and without locks any number of commands can run at once. Files are written
+next to the old one and renamed, so an interrupted update leaves the old one.
+
+### The package list
+
+NixOS publishes the packages of each release as `packages.json.br` (10 MB, about 420 MB of
+JSON). `/run/current-system/nixos-version` names the nixpkgs revision of the running system.
+If the list is from another revision:
+
+1. Find the release with this revision in the listing of `releases.nixos.org`: the stable,
+   unstable, small and nixpkgs folders, in that order.
+2. Download its list, and read it one package at a time to save memory.
+
+This takes about 3 s. If it fails, for example offline, the old list is used with a warning.
+A revision that was never released has no list; `n$ search --update` then reads it from Nix.
+
+With `n$ config --nixpkgs`, or outside NixOS, `n$ search --update` always reads the packages
+from Nix: `nix search nixpkgs ^ --json` (2 s when Nix has it cached, else about 27 s) and one
+evaluation for each set that it leaves out (6 s): `emacsPackages`, `rPackages`,
+`python3Packages`, `luaPackages`, `coqPackages` and `beamPackages`.
+
+Known limits of the published list: it is made on x86_64 Linux; and it has
+`python314Packages` but not its alias `python3Packages` (nor `luaPackages` and
+`coqPackages`), so a search for the alias shows the similar name. `n$ info` knows both.
+
+### Attributes of installed packages
+
+The published list has no store paths, so an installed package is matched by name: the
+attribute that is its pname, else one with its pname and version, else one with its pname;
+of several the shortest, then the first alphabetically. Packages of flake inputs are matched
+by store path. Compared with asking Nix for the store paths (9 s), 488 of 521 paths got the
+same attribute, and most others an equally good one (`util-linux`, not `utillinux`).
 
 ### Profiles
 
@@ -269,64 +296,9 @@ Each one that exists is used, in this order. Duplicate targets are skipped.
 reference named `home-manager-path` is a bundle, so it is replaced by its own
 references. Generated entries such as `env-manifest.nix` are ignored.
 
-### Index
+### Staying read-only
 
-LevelDB, at `${XDG_CACHE_HOME:-~/.cache}/nixquery/index`. Keys are plain text;
-values are tab-separated fields.
-
-| Key | Value |
-|---|---|
-| `meta:format` | Index layout version, for this program |
-| `meta:flake`, `meta:nixpkgs` | Settings the index was built with |
-| `meta:profiles` | Resolved profile paths, separated by `:` |
-| `pkg:<attribute>` | pname, version, description. For a flake input the attribute is `<input>#<name>` |
-| `path:<store path>` | attribute; installed packages only |
-| `manual:<store path>` and `manual:<pname>` | empty |
-| `known:system`, `known:home` | empty; present if that configuration could be read |
-
-`search` scans `pkg:` (measured: 114,167
-entries in about 50 ms; 5 MB on disk).
-
-LevelDB lets only one process open a database at a time, so:
-
-- Readers close it as soon as they have their results, before printing. If it is
-  busy they retry for up to 2 seconds, then report it.
-- `n$` builds `index.new`, then swaps it in by renaming. A failed update
-  leaves the old index alone. Two updates cannot run together, since both need
-  `index.new`.
-
-If `meta:format` is unknown, commands ask for `n$`. If `meta:profiles`
-differs from the active profiles, or a setting has changed, they still work and
-print `index is out of date; run: n$`.
-
-### Update steps (`n$` with no arguments)
-
-1. **Packages.** `nix search nixpkgs ^ --json` (2 s when Nix has it cached,
-   about 26 s after nixpkgs changes). Nix leaves some sets out of its search, so
-   these are read with one evaluation each (about 5 s in total):
-   `emacsPackages` (6,845), `rPackages` (35,146), `python3Packages` (11,674),
-   `luaPackages` (212), `coqPackages` (116) and `beamPackages` (30). The list is a
-   constant in `update.c`. A set that fails to evaluate is skipped with a warning.
-2. **Installed packages.** Names alone are ambiguous: matching by name and version
-   wrongly flags about 200 packages here, such as `btop-cuda`. So:
-   - match on name and version to get candidates (597 here);
-   - ask Nix for the store paths of just those, in one evaluation (6 to 24 s);
-   - keep exact matches. This identified 503 of 534 paths. If several attributes
-     share a path, take the shortest, then the first alphabetically.
-
-   For a path with no exact match, use the attribute equal to its pname if there
-   is one (a customised `neovim`). Otherwise show the name from the store path
-   (`nixos-enter`).
-3. **Flake inputs** and **manual packages**, when there is a system configuration
-   (both described below).
-
-If step 3 fails, for example offline, the update keeps the previous entries, warns,
-and continues. Failure of step 1 or 2 stops the update.
-
-Step 2 runs Nix with `NIXPKGS_ALLOW_UNFREE=1` and `--impure`, because otherwise
-unfree packages have no store path.
-
-**Staying read-only.** Expressions run with `nix-instantiate --eval --raw`, which
+Expressions run with `nix-instantiate --eval --raw`, which
 accepts arguments and does not write to the store. (`nix eval` writes a `.drv` file
 for each store path it is asked for.) Running all of them left the store unchanged. One exception is outside our control: if Nix
 does not yet have the nixpkgs source or a flake input, it downloads that source to
@@ -344,9 +316,10 @@ Two cases:
 
 - **Installed** packages always appear in `list`, `has`, `path` and
   `used-by`, wherever they came from, because those read the profiles.
-- **Not installed:** `n$` also indexes what each input of the configuration
+- **Not installed:** `search` also lists what each input of the configuration
   flake offers under `packages.<system>`, so `search` and `info` find it. These are
-  shown as `zen-browser#twilight`. Reading them took 8 s here.
+  shown as `zen-browser#twilight`. Reading them took 6 s here, while the package list
+  is downloaded, and is needed only when `flake.lock` changes.
 
 An input's `default` package is left out if it is also listed under a proper name.
 Inputs that only offer `legacyPackages`, such as a second copy of nixpkgs, are not
@@ -378,9 +351,34 @@ installs there comes from its own modules, so all of it is `automatic`.
 `valueMeta` is a recent addition to nixpkgs; without it, Home Manager's packages
 are listed without a mark, and the update says so.
 
-If the configuration cannot be read, the update warns, `list` leaves out the
+If the configuration cannot be read, `list` warns, leaves out the
 `automatic` mark for system packages, and `list --manual` says why it
 cannot answer for them.
+
+### Keeping the installed list current
+
+Reading which packages were chosen by hand takes about 8 s, so its result is kept in
+`installed.tsv`. `list` compares the active profiles with that file, whatever changed them:
+
+| Change | What `list` does |
+|---|---|
+| none | reads the file (under 10 ms) |
+| `nix-env`, `nix profile` | reads the profiles again (0.1 s) and keeps the marks |
+| NixOS, nix-darwin or Home Manager | also reads the configuration again (8 s) |
+
+Other commands never read the configuration; after a change they read the profiles.
+
+So that nobody has to wait after a rebuild, the flake has two modules, each with
+`programs.nixquery.enable`, which install the package and run `n$ list` afterwards:
+
+| Module | Hook |
+|---|---|
+| `nixosModules.default` | `system.userActivationScripts`, for each logged-in user at every switch and at login. It starts the user service `nixquery-installed` without waiting, at low priority |
+| `homeModules.default` | `home.activation`, in the background (Linux and macOS) |
+
+A rebuild takes no longer and cannot fail because of them. There is no hook for nix-darwin
+without Home Manager, or for `nix-env`, which cannot run anything afterwards; the next
+`n$ list` updates the file there.
 
 Known limits, to be stated in the man page:
 
@@ -396,13 +394,14 @@ Known limits, to be stated in the man page:
 | Other Linux, and WSL | x86_64, ARM |
 | macOS, with or without nix-darwin | Apple silicon |
 
-Every command works on all of them. LevelDB and cJSON support them too. Only NixOS
+Every command works on all of them. libcurl, Brotli and cJSON support them too. Only NixOS
 on x86_64 has been tried so far; the others are covered by the tests below. Intel
 Macs are left out because the nixpkgs release in use no longer supports them.
 
 What differs, and where it is handled:
 
 - **Profiles** (`profiles.c`): profiles that do not exist are skipped.
+- **Package list:** published lists are used on NixOS only.
 - **Manual packages** (`update.c`): without a system configuration, everything in
   the user's profile was put there by the user, unless Home Manager did.
 - **Host name:** on macOS a trailing `.local` is removed.
@@ -424,13 +423,15 @@ C11, warnings as errors in development, no global mutable state. Aim for about
 |---|---|
 | `main.c` | Argument parsing and the command table |
 | `commands.c` | One function per command |
-| `update.c` | Builds the index |
+| `update.c` | Decides when the files are out of date, and makes them |
+| `remote.c` | Finds and downloads the published package list |
+| `packages.c` | Reads the package list, and finds installed packages in it |
+| `known.c` | Reads the file of installed packages |
+| `cache.c` | Reads and writes the files and their keys |
 | `profiles.c` | Finds profiles and reads what is installed |
 | `store_path.c` | Splits store paths into pname, version and output |
 | `match.c` | Search matching, typo distance and ranking |
 | `config.c` | Reads and writes the settings file |
-| `db.c` | The only file that includes LevelDB |
-| `index.c` | Opens the index and tells whether it is out of date |
 | `str.c` | String and list helpers |
 | `run.c` | Runs a program and returns its output |
 | `ui.c` | Columns, colour, hints and errors |
@@ -459,7 +460,7 @@ sh. The attribute `nixquery` is currently unused in nixpkgs.
 
 One `package.nix` serves both the flake and nixpkgs. It:
 
-- depends on LevelDB and cJSON;
+- depends on libcurl, Brotli and cJSON;
 - finds `nix` through `PATH`, so it is the version the system uses;
 - installs a man page and bash, zsh and fish completions;
 - sets `description`, `homepage`, `license`, `mainProgram`, `maintainers` and
@@ -472,7 +473,8 @@ One `package.nix` serves both the flake and nixpkgs. It:
 - `packages.default`, calling `package.nix`;
 - `devShells.default`, with the compiler, Meson, clang-tools and valgrind;
 - `checks`, running the build and tests;
-- `overlays.default`, adding `nixquery`.
+- `overlays.default`, adding `nixquery`;
+- `nixosModules.default` and `homeModules.default`, described above.
 
 Usage: `nix run github:OWNER/nixquery -- search ripgrep`.
 
@@ -496,15 +498,17 @@ owner's steps.
 - **Unit:** `store_path.c` (such as `python3.14-foo-1.2`, `gtk+3-3.24.52`,
   `jq-1.8.2-bin`, names without a version), search ranking, dotted and
   undotted words, typo distance, and pattern matching.
-- **Commands:** run `n$` against a small index and a fake profile, with a stub
-  `nix` on `PATH`. Compare the output, piped and on a terminal, and the exit
+- **Commands:** run `n$` against a fake store, with a stub `nix` on `PATH` and published
+  lists in a local folder. Compare the output, piped and on a terminal, and the exit
   codes. These need no network, so they also run inside the Nix build.
-- **Update:** a failed step leaves the old index usable; a busy index is retried.
+- **Update:** a failed update leaves the old file usable; damaged and missing published
+  lists; when each file is made again.
+- **Module:** a virtual machine rebuilds, and the hook runs as the user.
 - **Settings:** saved, shown, restored with `default`, and unchanged after a bad
   value; every alias runs the same command as its new name.
-- **Read-only:** running every command, including `n$` alone, adds no `.drv` file or
+- **Read-only:** running every command, including `n$ search --update`, adds no `.drv` file or
   package to the store and changes no profile.
-- **Other systems:** GitHub Actions builds the flake and runs `n$`, `list`,
+- **Other systems:** GitHub Actions builds the flake and runs `list`,
   `search`, `has` and `path` for real on Ubuntu (x86_64 and ARM) and macOS
   (Apple silicon). This needs the public repository.
 - **By hand, before a release:** NixOS, and nix-darwin if a machine is available.
@@ -513,7 +517,7 @@ owner's steps.
 
 - `n$ list` and `n$ list --manual` match the packages on the
   development machine, apart from the limits listed above.
-- `n$ search`, `list` and `has` finish in under 0.3 s with an index present.
+- `n$ search`, `list` and `has` finish in under 0.3 s when their files are current.
 - `n$ search emacs` lists nothing merely for being in `emacsPackages`, and
   `n$ search emacspakages.ben` finds `emacsPackages.benchstat`.
 - `"$(n$ path firefox)/bin/firefox"` starts the installed Firefox.

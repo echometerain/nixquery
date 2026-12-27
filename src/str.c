@@ -59,6 +59,22 @@ bool str_contains(const char *text, const char *part) {
   return false;
 }
 
+void buffer_add(Buffer *buffer, const void *data, size_t length) {
+  if (buffer->length + length >= buffer->capacity) {
+    buffer->capacity = 2 * (buffer->length + length) + 64;
+    buffer->text = mem_resize(buffer->text, buffer->capacity, 1);
+  }
+  if (length) memcpy(buffer->text + buffer->length, data, length);
+  buffer->length += length;
+  buffer->text[buffer->length] = '\0';
+}
+
+char *buffer_text(Buffer *buffer) {
+  char *text = buffer->text ? buffer->text : str_copy("");
+  *buffer = (Buffer){0};
+  return text;
+}
+
 void list_add(StrList *list, const char *item) {
   /* Grow at 0, 8, 16, 32... items, so no capacity field is needed. */
   size_t n = list->count;

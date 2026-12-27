@@ -1,11 +1,18 @@
 #!/bin/sh
-# Prints what "nix search nixpkgs ^ --json" would.
+# make-packages.sh search|published: prints what "nix search nixpkgs ^ --json" would, or
+# the package list that NixOS publishes.
+format=$1
 package() { # ATTRIBUTE PNAME VERSION DESCRIPTION
-  printf '%s"legacyPackages.x86_64-linux.%s":{"description":"%s","pname":"%s","version":"%s"}' "$comma" "$1" "$4" "$2" "$3"
+  if [ "$format" = search ]; then
+    printf '%s"legacyPackages.x86_64-linux.%s":{"description":"%s","pname":"%s","version":"%s"}' "$comma" "$1" "$4" "$2" "$3"
+  else
+    printf '%s"%s":{"meta":{"available":true,"description":"%s"},"name":"%s-%s","pname":"%s","version":"%s"}' \
+      "$comma" "$1" "$4" "$2" "$3" "$2" "$3"
+  fi
   comma=,
 }
 comma=
-printf '{'
+if [ "$format" = search ]; then printf '{'; else printf '{"packages":{'; fi
 package ripgrep ripgrep 15.2.0 'Utility that combines the usability of The Silver Searcher with\tthe raw\nspeed of grep'
 package repgrep repgrep 0.17.1 'Interactive replacer for ripgrep that makes it easy to find and replace across files'
 package firefox firefox 162.0.1 'Web browser built from Firefox source tree'
@@ -31,4 +38,9 @@ while [ $i -le 25 ]; do
   package "$(printf 'widget-%02d' $i)" "$(printf 'widget-%02d' $i)" 1.0 'A widget'
   i=$((i + 1))
 done
+if [ "$format" = published ]; then
+  package emacsPackages.benchstat benchstat 1.0 'Compare benchmarks'
+  package emacsPackages.emacs-extra emacs-extra 2.0 'Extras for Emacs'
+  printf '},"version":2'
+fi
 printf '}\n'

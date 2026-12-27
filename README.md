@@ -33,28 +33,39 @@ Or add it to a flake configuration:
 }
 ```
 
-The flake also has `overlays.default`, which adds `pkgs.nixquery`.
+The flake also has `overlays.default`, which adds `pkgs.nixquery`, and two modules. These
+install `n$` and update its list of installed packages after every rebuild, so that
+`n$ list` never has to:
+
+```nix
+# NixOS
+imports = [ inputs.nixquery.nixosModules.default ];
+programs.nixquery.enable = true;
+
+# Home Manager, on Linux or macOS
+imports = [ inputs.nixquery.homeModules.default ];
+programs.nixquery.enable = true;
+```
+
+Without a module, `n$ list` notices changes itself, also those made by `nix-env` and
+`nix profile`. It then takes a few seconds, once per rebuild.
 
 ## Use
 
-Build the index first. This takes about half a minute. Do it again after upgrading;
-`n$ search` warns if the index is more than 5 days old.
+`n$` alone shows a short description of every command.
 
-```console
-$ n$
-Packages             114,167 + 54,023 in extra sets
-Flake inputs         18
-Installed            403, 201 chosen by hand
-Index updated in 27 s
-```
-
-Search all available packages, offline:
+Search all available packages:
 
 ```console
 $ n$ search ripgrep --limit 1
 ripgrep   15.2.0   [installed]
   Utility that combines the usability of The Silver Searcher with the raw spe…
 ```
+
+On NixOS the first search downloads the package list published for your system's nixpkgs
+(10 MB), and later ones work offline until that nixpkgs changes. With another nixpkgs, or on
+other systems, run `n$ search --update` to read the list from Nix; every search then says how
+old it is.
 
 List what is installed, or only what you chose yourself:
 

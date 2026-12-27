@@ -1,24 +1,10 @@
-# What a system configuration flake says about packages. Rows:
-#   pkg <input>#<name> pname version description
-#   path <store path> <input>#<name>
+# The packages that a system configuration flake chooses by hand. Rows:
 #   manual <store path> <pname>
 #   known system|home      (that part of the configuration could be read)
 { flake, host, user }:
 let
   c = import ./common.nix;
   f = builtins.getFlake flake;
-  system = builtins.currentSystem;
-
-  fromInput = input: let
-    ps = f.inputs.${input}.packages.${system} or { };
-    real = builtins.filter (n: n != "default" && c.isPackage ps.${n}) (builtins.attrNames ps);
-    known = builtins.concatMap (n: c.outputPaths ps.${n}) real;
-    extra = if ps ? default && c.isPackage ps.default
-      && !(builtins.any (p: builtins.elem p known) (c.outputPaths ps.default)) then [ "default" ] else [ ];
-    line = n: let p = ps.${n}; id = "${input}#${n}"; in c.try "" (
-      c.row [ "pkg" id (p.pname or p.name or n) (p.version or "") (p.meta.description or "") ]
-      + builtins.concatStringsSep "" (map (o: c.row [ "path" o id ]) (c.outputPaths p)));
-  in builtins.concatStringsSep "" (map line (real ++ extra));
 
   cfg = f.nixosConfigurations.${host} or f.darwinConfigurations.${host} or null;
   home = f.homeConfigurations."${user}@${host}" or f.homeConfigurations.${user} or null;
@@ -38,7 +24,6 @@ let
     else builtins.concatMap (p: map (o: c.row [ "manual" o (p.pname or p.name or "") ]) (c.outputPaths p)) d.value)
     (option.definitionsWithLocations or [ ]));
   part = label: option: if option == null then "" else manual option + c.row [ "known" label ];
-in builtins.concatStringsSep "" (map fromInput (builtins.attrNames (f.inputs or { })))
-  + part "system" (opts.environment.systemPackages or null)
+in part "system" (opts.environment.systemPackages or null)
   + (if userOpts ? packages then manual userOpts.packages else "")
   + part "home" (homeOpts.home.packages or null)

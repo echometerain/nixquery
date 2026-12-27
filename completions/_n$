@@ -20,7 +20,7 @@ _nixquery() {
   )
   if ((CURRENT == 2)); then
     _describe command commands
-    compadd -- --if-needed --help --version
+    compadd -- --help --version
     return
   fi
   local command=$words[2]
@@ -28,7 +28,7 @@ _nixquery() {
   ((CURRENT--))
   case $command in
     list) _arguments '--manual[only packages chosen by hand]' '--deps[include dependencies]' '1:pattern:' ;;
-    search) _arguments '--all[show all results]' '--limit[show at most N results]:number:' '*:word:' ;;
+    search) _arguments '--update[update the package list first]' '--all[show all results]' '--limit[show at most N results]:number:' '*:word:' ;;
     deps | used-by) _arguments '1:package:_nixquery_installed' ;;
     path) _arguments '--output[print this output]:output:(out bin dev lib man doc info)' \
       '1:package:_nixquery_installed' ;;

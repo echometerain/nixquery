@@ -79,20 +79,11 @@ bool cache_query(const char *option, const StrList *paths, StrList *result) {
   return query("https://cache.nixos.org", option, paths, result);
 }
 
-static bool db_has(Db *db, const char *kind, const char *name) {
-  char *key = str_format("%s:%s", kind, name);
-  char *value = db ? db_get(db, key) : NULL;
-  bool found = value != NULL;
-  free(value);
-  free(key);
-  return found;
-}
-
-static Mark find_mark(Db *db, Origin origin, const char *path, const char *pname) {
+static Mark find_mark(const Known *known, Origin origin, const char *path, const char *pname) {
   if (origin == FROM_USER) return MARK_MANUAL;
   if (origin == FROM_DEFAULT) return MARK_AUTOMATIC;
-  if (db_has(db, "manual", path) || db_has(db, "manual", pname)) return MARK_MANUAL;
-  return db_has(db, "known", origin == FROM_HOME_MANAGER ? "home" : "system") ? MARK_AUTOMATIC : MARK_UNKNOWN;
+  if (list_has_sorted(&known->manual, path) || list_has_sorted(&known->manual, pname)) return MARK_MANUAL;
+  return (origin == FROM_HOME_MANAGER ? known->home : known->system) ? MARK_AUTOMATIC : MARK_UNKNOWN;
 }
 
 /* Whether path is another output of package, rather than another build of it. */
@@ -108,11 +99,11 @@ static bool is_other_output(const Package *package, const StoreName *name) {
 }
 
 /* first: where the packages of the current profile start. */
-static void add_path(Installed *installed, size_t first, Db *db, Origin origin, const char *path) {
+static void add_path(Installed *installed, size_t first, const Known *known, Origin origin, const char *path) {
   StoreName name = store_name_parse(path);
-  Mark mark = find_mark(db, origin, path, name.pname);
+  Mark mark = find_mark(known, origin, path, name.pname);
   Package *package = (Package *)installed_owner(installed, path);
-  bool known = package != NULL;
+  bool is_known = package != NULL;
   for (size_t i = first; !package && i < installed->count; i++)
     if (is_other_output(&installed->items[i], &name)) package = &installed->items[i];
 
@@ -120,7 +111,6 @@ static void add_path(Installed *installed, size_t first, Db *db, Origin origin, 
     installed->items = mem_resize(installed->items, installed->count + 1, sizeof *installed->items);
     package = &installed->items[installed->count++];
     *package = (Package){
-      .name = str_copy(name.pname),
       .pname = str_copy(name.pname),
       .version = str_copy(name.version),
       .origin = origin,
@@ -129,15 +119,7 @@ static void add_path(Installed *installed, size_t first, Db *db, Origin origin, 
   }
   if (mark == MARK_MANUAL) package->mark = MARK_MANUAL;
   store_name_free(&name);
-  if (known) return;
-
-  list_add(&package->paths, path);
-  char *key = str_format("path:%s", path);
-  char *attribute = db ? db_get(db, key) : NULL;
-  free(key);
-  if (!attribute) return;
-  free(package->name);
-  package->name = attribute;
+  if (!is_known) list_add(&package->paths, path);
 }
 
 static bool ends_with(const char *text, const char *end) {
@@ -158,17 +140,25 @@ bool is_part_of_profile(const Installed *installed, const char *path) {
   return is_generated(path) || is_home_manager(path) || list_has(&installed->profiles, path);
 }
 
-static bool add_references(Installed *installed, size_t first, Db *db, Origin origin, const char *profile) {
+static void add_managed(Installed *installed, const char *path) {
+  char *longer = str_format("%s%s:", installed->managed, path);
+  free(installed->managed);
+  installed->managed = longer;
+}
+
+static bool add_references(Installed *installed, size_t first, const Known *known, Origin origin, const char *profile) {
   StrList references = {0};
   bool succeeded = store_query("--references", &(StrList){(char *[]){(char *)profile}, 1}, &references);
   list_sort(&references);
   for (size_t i = 0; succeeded && i < references.count; i++) {
     const char *path = references.items[i];
     if (strcmp(path, profile) == 0 || is_generated(path)) continue;
-    if (is_home_manager(path))
-      succeeded = add_references(installed, first, db, FROM_HOME_MANAGER, path);
-    else
-      add_path(installed, first, db, origin, path);
+    if (is_home_manager(path)) {
+      add_managed(installed, path);
+      succeeded = add_references(installed, first, known, FROM_HOME_MANAGER, path);
+    } else {
+      add_path(installed, first, known, origin, path);
+    }
   }
   list_free(&references);
   return succeeded;
@@ -209,25 +199,67 @@ char *profiles_identity(void) {
   return identity;
 }
 
-Installed installed_load(Db *db) {
+/* Writes "package, origin, mark, pname, version, store path..." rows. */
+void installed_rows(const Installed *installed, Buffer *rows) {
+  for (size_t i = 0; i < installed->count; i++) {
+    const Package *package = &installed->items[i];
+    char *row = str_format("package\t%d\t%d\t%s\t%s", (int)package->origin, (int)package->mark, package->pname,
+                           package->version);
+    buffer_add(rows, row, strlen(row));
+    free(row);
+    for (size_t j = 0; j < package->paths.count; j++) {
+      buffer_add(rows, "\t", 1);
+      buffer_add(rows, package->paths.items[j], strlen(package->paths.items[j]));
+    }
+    buffer_add(rows, "\n", 1);
+  }
+}
+
+static void add_row(Installed *installed, const char *row) {
+  char *copy = str_copy(row), *rest = copy, *field[4];
+  for (int i = 0; i < 4; i++) field[i] = str_next(&rest, '\t');
+  if (rest) {
+    Package package = {
+      .pname = str_copy(field[2]),
+      .version = str_copy(field[3]),
+      .origin = (Origin)(*field[0] - '0'),
+      .mark = (Mark)(*field[1] - '0'),
+    };
+    for (const char *path; (path = str_next(&rest, '\t'));) list_add(&package.paths, path);
+    installed->items = mem_resize(installed->items, installed->count + 1, sizeof *installed->items);
+    installed->items[installed->count++] = package;
+  }
+  free(copy);
+}
+
+Installed installed_load(const Known *known) {
   Origin from[PROFILE_COUNT];
   Installed installed = {.profiles = active_profiles(from)};
   installed.identity = join(&installed.profiles);
-  for (size_t i = 0; i < installed.profiles.count && !installed.failed; i++)
-    installed.failed = !add_references(&installed, installed.count, db, from[i], installed.profiles.items[i]);
+  installed.managed = str_copy("");
+  if (known->packages.count && known->identity && strcmp(known->identity, installed.identity) == 0) {
+    for (size_t i = 0; i < known->packages.count; i++) add_row(&installed, known->packages.items[i]);
+    return installed;
+  }
+  for (size_t i = 0; i < installed.profiles.count && !installed.failed; i++) {
+    const char *profile = installed.profiles.items[i];
+    if (from[i] == FROM_SYSTEM) add_managed(&installed, profile);
+    installed.failed = !add_references(&installed, installed.count, known, from[i], profile);
+  }
   return installed;
 }
 
 void installed_free(Installed *installed) {
   for (size_t i = 0; i < installed->count; i++) {
     Package *package = &installed->items[i];
-    free(package->name);
+    free(package->attribute);
     free(package->pname);
     free(package->version);
     list_free(&package->paths);
   }
   free(installed->items);
   list_free(&installed->profiles);
+  free(installed->managed);
   free(installed->identity);
   *installed = (Installed){0};
 }
@@ -238,24 +270,25 @@ const Package *installed_owner(const Installed *installed, const char *store_pat
   return NULL;
 }
 
+static bool is_called(const Package *package, const char *name) {
+  return strcmp(package->pname, name) == 0 || (package->attribute && strcmp(package->attribute, name) == 0);
+}
+
 const Package *installed_find(const Installed *installed, const char *name, StrList *others) {
   const Package *best = NULL;
   int best_score = -1;
   /* Equal scores keep the first: packages are in order of profile, then path. */
   for (size_t i = 0; i < installed->count; i++) {
     const Package *package = &installed->items[i];
-    bool attribute = strcmp(package->name, name) == 0;
-    if (!attribute && strcmp(package->pname, name) != 0) continue;
-    int score = 2 * attribute + (package->mark == MARK_MANUAL);
+    if (!is_called(package, name)) continue;
+    bool exact = package->attribute && strcmp(package->attribute, name) == 0;
+    int score = 2 * exact + (package->mark == MARK_MANUAL);
     if (score <= best_score) continue;
     best = package;
     best_score = score;
   }
-  for (size_t i = 0; others && i < installed->count; i++) {
-    const Package *package = &installed->items[i];
-    if (package == best) continue;
-    if (strcmp(package->name, name) == 0 || strcmp(package->pname, name) == 0)
-      list_add(others, package->paths.items[0]);
-  }
+  for (size_t i = 0; others && i < installed->count; i++)
+    if (&installed->items[i] != best && is_called(&installed->items[i], name))
+      list_add(others, installed->items[i].paths.items[0]);
   return best;
 }

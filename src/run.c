@@ -15,26 +15,12 @@
 
 enum { NOT_FOUND = 127, READ_SIZE = 65536 };
 
-typedef struct {
-  char *text;
-  size_t length, capacity;
-} Buffer;
-
 /* Reads what is available. False at the end of the stream. */
-static bool buffer_read(Buffer *buffer, int file) {
-  if (buffer->capacity - buffer->length < READ_SIZE) {
-    buffer->capacity = 2 * buffer->capacity + READ_SIZE;
-    buffer->text = mem_resize(buffer->text, buffer->capacity, 1);
-  }
-  ssize_t count = read(file, buffer->text + buffer->length, READ_SIZE);
-  if (count > 0) buffer->length += (size_t)count;
+static bool read_some(Buffer *buffer, int file) {
+  char chunk[READ_SIZE];
+  ssize_t count = read(file, chunk, sizeof chunk);
+  if (count > 0) buffer_add(buffer, chunk, (size_t)count);
   return count > 0 || (count < 0 && errno == EINTR);
-}
-
-static char *buffer_text(Buffer *buffer) {
-  if (!buffer->text) return str_copy("");
-  buffer->text[buffer->length] = '\0'; /* mem_resize keeps a spare byte */
-  return buffer->text;
 }
 
 static void run_child(char *const argv[], const int out[2], const int error[2], bool allow_unfree) {
@@ -52,7 +38,7 @@ static void run_child(char *const argv[], const int out[2], const int error[2], 
   _exit(NOT_FOUND);
 }
 
-static RunResult run_with(char *const argv[], bool allow_unfree) {
+static Running start(char *const argv[], bool allow_unfree) {
   int out[2], error[2];
   if (pipe(out) != 0 || pipe(error) != 0) {
     perror("n$: pipe");
@@ -66,22 +52,25 @@ static RunResult run_with(char *const argv[], bool allow_unfree) {
   if (child == 0) run_child(argv, out, error, allow_unfree);
   close(out[1]);
   close(error[1]);
+  return (Running){.child = child, .out = out[0], .error = error[0]};
+}
 
+static RunResult finish(const Running *running) {
   /* Both at once: a program that fills one pipe would otherwise wait forever. */
   Buffer buffers[2] = {{0}, {0}};
-  struct pollfd files[2] = {{.fd = out[0], .events = POLLIN}, {.fd = error[0], .events = POLLIN}};
+  struct pollfd files[2] = {{.fd = running->out, .events = POLLIN}, {.fd = running->error, .events = POLLIN}};
   while (files[0].fd >= 0 || files[1].fd >= 0) {
     if (poll(files, 2, -1) < 0) continue;
     for (int i = 0; i < 2; i++) {
       if (files[i].fd < 0 || !files[i].revents) continue;
-      if (buffer_read(&buffers[i], files[i].fd)) continue;
+      if (read_some(&buffers[i], files[i].fd)) continue;
       close(files[i].fd);
       files[i].fd = -1;
     }
   }
 
   int status = 0;
-  while (waitpid(child, &status, 0) < 0 && errno == EINTR) continue;
+  while (waitpid(running->child, &status, 0) < 0 && errno == EINTR) continue;
   return (RunResult){
     .status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status),
     .out = buffer_text(&buffers[0]),
@@ -90,7 +79,8 @@ static RunResult run_with(char *const argv[], bool allow_unfree) {
 }
 
 RunResult run(char *const argv[]) {
-  return run_with(argv, false);
+  Running running = start(argv, false);
+  return finish(&running);
 }
 
 void run_result_free(RunResult *result) {
@@ -109,7 +99,7 @@ char *run_nix_error(const RunResult *result) {
   return str_format("%.*s", (int)length, text);
 }
 
-char *run_nix_file(const char *file, const NixArg *args, size_t count, char **error) {
+Running run_nix_file_start(const char *file, const NixArg *args, size_t count) {
   char *path = str_format("%s/%s", NIXQUERY_NIX_DIR, file);
   const char *const fixed[] = {
     "nix-instantiate", "--option", "extra-experimental-features", "nix-command flakes", "--eval", "--raw", path,
@@ -124,9 +114,14 @@ char *run_nix_file(const char *file, const NixArg *args, size_t count, char **er
   }
   argv[length] = NULL;
   /* Unfree packages have no store path unless they are allowed. */
-  RunResult result = run_with((char *const *)argv, true);
+  Running running = start((char *const *)argv, true);
   free(argv);
   free(path);
+  return running;
+}
+
+char *run_nix_file_finish(const Running *running, char **error) {
+  RunResult result = finish(running);
   if (result.status == 0) {
     free(result.error);
     return result.out;
@@ -134,4 +129,9 @@ char *run_nix_file(const char *file, const NixArg *args, size_t count, char **er
   *error = run_nix_error(&result);
   run_result_free(&result);
   return NULL;
+}
+
+char *run_nix_file(const char *file, const NixArg *args, size_t count, char **error) {
+  Running running = run_nix_file_start(file, args, count);
+  return run_nix_file_finish(&running, error);
 }

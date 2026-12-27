@@ -4,8 +4,9 @@
   meson,
   ninja,
   pkg-config,
-  leveldb,
+  brotli,
   cjson,
+  curl,
 }:
 
 stdenv.mkDerivation {
@@ -21,9 +22,9 @@ stdenv.mkDerivation {
       ../completions
       ./common.nix
       ./info.nix
-      ./paths.nix
+      ./inputs.nix
+      ./manual.nix
       ./set.nix
-      ./system.nix
       ../tests
     ];
   };
@@ -37,8 +38,9 @@ stdenv.mkDerivation {
   ];
 
   buildInputs = [
-    leveldb
+    brotli
     cjson
+    curl
   ];
 
   # Warnings stop the build only during development.

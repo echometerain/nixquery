@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-#include "index.h"
+#include "config.h"
 #include "test.h"
 
 static char *base;
@@ -43,17 +43,9 @@ static void check_find(const Installed *installed, const char *name, const char 
   list_free(&others);
 }
 
-static void put_path(Db *db, const char *key, const char *store_name, const char *value) {
-  char *path = store(store_name);
-  char *full = str_format("%s:%s", key, path);
-  db_put(db, full, value);
-  free(full);
-  free(path);
-}
-
-static void test_without_index(void) {
+static void test_nothing_known(void) {
   use_profiles("system", "missing", "user", "user-again", "default");
-  Installed all = installed_load(NULL);
+  Installed all = installed_load(&(Known){0});
   CHECK(!all.failed);
   CHECK(all.profiles.count == 3);
   char *identity = str_format("%s/store/" HASH "01-system-path:%s/store/" HASH "02-user-environment:%s/store/"
@@ -66,7 +58,6 @@ static void test_without_index(void) {
   CHECK(find(&all, "jq", "1.7") != NULL);
   const Package *htop = find(&all, "htop", "3.4.1");
   CHECK(htop && htop->origin == FROM_HOME_MANAGER && htop->mark == MARK_UNKNOWN);
-  if (htop) CHECK_STR(htop->name, "htop");
   CHECK(!find(&all, "home-manager-path", "") && !find(&all, "env-manifest.nix", "") &&
         !find(&all, "user-environment", ""));
 
@@ -91,81 +82,65 @@ static void test_without_index(void) {
 
   /* Both firefox packages automatic or unknown: the first profile's. */
   use_profiles("system", "user", "missing", "missing", "missing");
-  all = installed_load(NULL);
+  all = installed_load(&(Known){0});
   check_find(&all, "firefox", HASH "13-firefox-162.0.1", 1);
   installed_free(&all);
 }
 
-static void test_with_index(void) {
+static void test_known(void) {
   use_profiles("system", "missing", "user", "missing", "missing");
-  char *folder = str_format("%s/index", base);
-  Db *db;
-  CHECK(db_create(&db, folder) == DB_OK);
-  put_path(db, "path", HASH "13-firefox-162.0.1", "firefox-esr");
-  put_path(db, "path", HASH "20-firefox-163.0", "firefox-beta");
-  put_path(db, "path", HASH "10-jq-1.8.2-bin", "jq");
-  put_path(db, "manual", HASH "12-ripgrep-15.2.0", "");
-  db_put(db, "manual:curl", "");
-  db_put(db, "known:system", "");
-  CHECK(db_commit(db));
+  Known known = {.system = true};
+  char *path = store(HASH "12-ripgrep-15.2.0");
+  list_add(&known.manual, path);
+  list_add(&known.manual, "curl");
+  list_sort(&known.manual);
+  free(path);
 
-  Installed all = installed_load(db);
+  Installed all = installed_load(&known);
   const Package *rg = find(&all, "ripgrep", "15.2.0"), *curl = find(&all, "curl", "8.17.0");
   const Package *procps = find(&all, "procps", "4.0.7"), *htop = find(&all, "htop", "3.4.1");
   CHECK(rg && rg->mark == MARK_MANUAL);
   CHECK(curl && curl->mark == MARK_MANUAL);
   CHECK(procps && procps->mark == MARK_AUTOMATIC);
   CHECK(htop && htop->mark == MARK_UNKNOWN);
-  /* The attribute is preferred, although the other firefox is manual. */
+
+  /* An exact attribute is preferred, although the other firefox is manual. */
+  Package *system_firefox = (Package *)find(&all, "firefox", "162.0.1");
+  system_firefox->attribute = str_copy("firefox");
+  check_find(&all, "firefox", HASH "13-firefox-162.0.1", 1);
+  free(system_firefox->attribute);
+  system_firefox->attribute = str_copy("firefox-esr");
   check_find(&all, "firefox-esr", HASH "13-firefox-162.0.1", 0);
   check_find(&all, "firefox", HASH "20-firefox-163.0", 1);
+
+  /* Written down and read back, without asking Nix. */
+  Buffer rows = {0};
+  installed_rows(&all, &rows);
+  char *rest = rows.text;
+  for (char *row; (row = str_next(&rest, '\n'));)
+    if (*row) list_add(&known.packages, row + strlen("package\t"));
+  known.identity = str_copy(all.identity);
+  Installed again = installed_load(&known);
+  Buffer rows_again = {0};
+  installed_rows(&again, &rows_again);
   installed_free(&all);
+  all = installed_load(&(Known){.system = true, .manual = known.manual});
+  Buffer expected = {0};
+  installed_rows(&all, &expected);
+  CHECK_STR(rows_again.text, expected.text);
 
-  put_path(db, "path", HASH "13-firefox-162.0.1", "firefox");
-  db_put(db, "known:home", "");
-  CHECK(db_commit(db));
-  all = installed_load(db);
-  check_find(&all, "firefox", HASH "13-firefox-162.0.1", 1);
-  htop = find(&all, "htop", "3.4.1");
-  CHECK(htop && htop->mark == MARK_AUTOMATIC);
+  /* Not used for other profiles. */
+  use_profiles("missing", "missing", "missing", "missing", "default");
+  Installed other = installed_load(&known);
+  CHECK(other.count == 2 && find(&other, "foo", "1.0"));
+
+  installed_free(&other);
+  installed_free(&again);
   installed_free(&all);
-  db_close(db);
-  free(folder);
-}
-
-static void test_index(void) {
-  setenv("XDG_CACHE_HOME", base, 1);
-  char *folder = index_folder();
-  char *expected = str_format("%s/nixquery/index", base);
-  CHECK_STR(folder, expected);
-  CHECK(index_open(false) == NULL);
-
-  Db *db;
-  char *parent = str_format("%s/nixquery", base);
-  CHECK(folder_create(parent));
-  CHECK(db_create(&db, folder) == DB_OK);
-  db_put(db, "meta:format", "0");
-  CHECK(db_commit(db));
-  db_close(db);
-  CHECK(index_open(true) == NULL);
-
-  CHECK(db_create(&db, folder) == DB_OK);
-  db_put(db, "meta:format", INDEX_FORMAT);
-  db_put(db, "meta:flake", "/f");
-  db_put(db, "meta:nixpkgs", "nixpkgs");
-  db_put(db, "meta:profiles", "a:b");
-  CHECK(db_commit(db));
-  db_close(db);
-  db = index_open(true);
-  CHECK(db != NULL);
-  CHECK(index_is_current(db, &(Config){.flake = "/f", .nixpkgs = "nixpkgs"}, "a:b"));
-  CHECK(!index_is_current(db, &(Config){.flake = "/g", .nixpkgs = "nixpkgs"}, "a:b"));
-  CHECK(!index_is_current(db, &(Config){.flake = "/f", .nixpkgs = "other"}, "a:b"));
-  CHECK(!index_is_current(db, &(Config){.flake = "/f", .nixpkgs = "nixpkgs"}, "a"));
-  db_close(db);
-  free(parent);
-  free(expected);
-  free(folder);
+  free(rows.text);
+  free(rows_again.text);
+  free(expected.text);
+  known_free(&known);
 }
 
 int main(void) {
@@ -182,9 +157,8 @@ int main(void) {
   setenv("NIX_STORE_DIR", store_folder, 1);
   free(store_folder);
 
-  test_without_index();
-  test_with_index();
-  test_index();
+  test_nothing_known();
+  test_known();
 
   command = str_format("rm -r '%s'", base);
   CHECK(system(command) == 0);

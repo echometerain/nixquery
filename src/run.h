@@ -2,6 +2,7 @@
 #define RUN_H
 
 #include <stddef.h>
+#include <sys/types.h>
 
 /* Runs programs directly, never through a shell. */
 
@@ -23,5 +24,13 @@ typedef struct {
 /* Evaluates NIXQUERY_NIX_DIR/<file> without writing to the store. Returns its text,
  * or NULL with *error set to Nix's own message. */
 char *run_nix_file(const char *file, const NixArg *args, size_t count, char **error);
+
+/* The same in two steps, to do something else meanwhile. */
+typedef struct {
+  pid_t child;
+  int out, error; /* pipes to read from */
+} Running;
+Running run_nix_file_start(const char *file, const NixArg *args, size_t count);
+char *run_nix_file_finish(const Running *running, char **error);
 
 #endif

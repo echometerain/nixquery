@@ -13,9 +13,8 @@ typedef struct {
 } Command;
 
 static const Command commands[] = {
-  {"", "update", "[--if-needed]", command_update, "Update the index"},
   {"list", NULL, "[--manual] [--deps] [PATTERN]", command_list, "List installed packages"},
-  {"search", NULL, "[--all] [--limit N] WORD...", command_search, "Search all available packages"},
+  {"search", NULL, "[--all] [--limit N] [--update] WORD...", command_search, "Search all available packages"},
   {"info", "show", "PACKAGE", command_info, "Show a package's details"},
   {"has", "provides", "NAME", command_has, "Find what provides a command or desktop entry"},
   {"deps", "depends", "PACKAGE", command_deps, "Show what a package needs"},
@@ -30,7 +29,7 @@ static void print_help(FILE *file) {
   for (int i = 0; i < COMMAND_COUNT; i++) {
     const Command *command = &commands[i];
     char usage[80];
-    snprintf(usage, sizeof usage, "n$ %s%s%s", command->name, *command->name ? " " : "", command->arguments);
+    snprintf(usage, sizeof usage, "n$ %s %s", command->name, command->arguments);
     fprintf(file, "  %-45s %s\n", usage, command->help);
   }
   fputs("\nOther options: --help, --version. More: man 'n$'\n", file);
@@ -46,7 +45,7 @@ static const Command *find_command(const char *name) {
 
 int main(int argc, char **argv) {
   const char *last = argc > 1 ? argv[argc - 1] : "";
-  if (argc <= 3 && strcmp(last, "--help") == 0) {
+  if (argc == 1 || (argc <= 3 && strcmp(last, "--help") == 0)) {
     print_help(stdout);
     return 0;
   }
@@ -54,16 +53,14 @@ int main(int argc, char **argv) {
     puts("nixquery " NIXQUERY_VERSION);
     return 0;
   }
-  /* "n$" and "n$ --if-needed" update the index. */
-  bool named = argc > 1 && argv[1][0] != '-';
-  const Command *command = named && *argv[1] ? find_command(argv[1]) : named ? NULL : &commands[0];
+  const Command *command = find_command(argv[1]);
   if (!command) {
     fprintf(stderr, "n$: unknown command \"%s\"\n\n", argv[1]);
     print_help(stderr);
     return 2;
   }
   App app = {.ui = ui_start(), .config = config_load()};
-  int code = command->function(&app, argc - named, argv + named);
+  int code = command->function(&app, argc - 1, argv + 1);
   config_free(&app.config);
   return code;
 }

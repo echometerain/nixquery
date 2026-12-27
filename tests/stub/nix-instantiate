@@ -3,14 +3,13 @@
 # expressions that fail, such as "system" or "set-rPackages".
 [ -n "${STUB_LOG:-}" ] && echo "nix-instantiate $*" >> "$STUB_LOG"
 [ "${NIXPKGS_ALLOW_UNFREE:-}" = 1 ] || { echo "error: stub: unfree not allowed" >&2; exit 1; }
-name= attrs=
+name=
 while [ $# -gt 0 ]; do
   case $1 in
     --argstr)
       case $2 in
         set) name=set-$3 ;;
         attr) name=info-$3 ;;
-        attrs) attrs=$3 ;;
       esac
       shift 2 ;;
     *.nix) name=$(basename "$1" .nix) ;;
@@ -20,12 +19,4 @@ done
 case " ${STUB_FAIL:-} " in *" $name "*) echo "error: $name failed" >&2; exit 1 ;; esac
 file=$TEST_DIR/data/$name.tsv
 [ -f "$file" ] || exit 0
-if [ "$name" = paths ]; then
-  # Only what was asked for, as the real one does.
-  while IFS='	' read -r path attr; do
-    printf '%s\n' "$attrs" | grep -qxF -- "$attr" && printf '%s\t%s\n' "$path" "$attr"
-  done < "$file" | sed "s|@STORE@|$NIX_STORE_DIR|"
-else
-  sed "s|@STORE@|$NIX_STORE_DIR|" "$file"
-fi
-exit 0
+sed "s|@STORE@|$NIX_STORE_DIR|" "$file"

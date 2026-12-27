@@ -21,8 +21,7 @@ jobs:
       - run: nix profile install .
       - name: Run it for real
         run: |
-          'n$'
           'n$' list
-          'n$' search ripgrep
+          'n$' search --update ripgrep
           'n$' has 'n$'
           'n$' path nixquery

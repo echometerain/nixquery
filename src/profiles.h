@@ -4,15 +4,15 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "db.h"
+#include "known.h"
 #include "str.h"
 
 typedef enum { MARK_UNKNOWN, MARK_AUTOMATIC, MARK_MANUAL } Mark;
 typedef enum { FROM_SYSTEM, FROM_HOME_MANAGER, FROM_USER, FROM_DEFAULT } Origin;
 
 typedef struct {
-  char *name; /* attribute if known, else pname */
   char *pname, *version;
+  char *attribute; /* in the package list; NULL unless packages_match has found it */
   StrList paths; /* one per installed output */
   Origin origin;
   Mark mark;
@@ -23,13 +23,16 @@ typedef struct {
   size_t count;
   StrList profiles; /* resolved */
   char *identity;   /* the resolved profiles, joined by ':' */
+  char *managed;    /* the parts that a configuration makes: system profiles and home-manager-path */
   bool failed;      /* Nix could not be asked; the reason has been printed */
 } Installed;
 
 /* The active profiles, resolved, joined by ':'. Does not run Nix. */
 char *profiles_identity(void);
 
-Installed installed_load(Db *db); /* db may be NULL: no attributes or marks */
+/* Reads the profiles, or what is known about them if they have not changed since. */
+Installed installed_load(const Known *known);
+void installed_rows(const Installed *installed, Buffer *rows); /* for the cache */
 void installed_free(Installed *installed);
 
 /* The best match for an attribute or pname. others gets the store paths passed

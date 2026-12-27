@@ -4,9 +4,6 @@
 n$ \- list, search and explain Nix packages
 .SH SYNOPSIS
 .B n$
-.RB [ \-\-if\-needed ]
-.br
-.B n$
 .I COMMAND
 .RI [ ARGUMENT ...]
 .SH DESCRIPTION
@@ -16,19 +13,8 @@ answers the questions that
 answer, for Nix.
 It is read-only: it never installs, removes, builds or upgrades packages, and never
 changes a profile or configuration.
-It writes only its own index and settings.
-.PP
-Searching uses an index, so run
-.B n$
-once before the first search, and again after upgrading.
+It writes only its own cache and settings.
 .SH COMMANDS
-.TP
-.BR n$ " [" \-\-if\-needed ]
-Update the index.
-It can be interrupted at any point; the old index stays in use.
-With
-.BR \-\-if\-needed ,
-do nothing if the index matches the current profiles and settings.
 .TP
 .BR "n$ list" " [" \-\-manual "] [" \-\-deps "] [\fIPATTERN\fR]"
 List the installed packages.
@@ -46,8 +32,11 @@ Only packages chosen by hand.
 .B \-\-deps
 Also the packages that these need.
 .RE
+.IP
+After a rebuild, reading which packages were chosen by hand takes a few seconds, once.
+The NixOS and Home Manager modules do this in the background.
 .TP
-.BR "n$ search" " [" \-\-all "] [" \-\-limit " \fIN\fR] \fIWORD\fR..."
+.BR "n$ search" " [" \-\-all "] [" \-\-limit " \fIN\fR] [" \-\-update "] \fIWORD\fR..."
 Search all available packages.
 Every word must match a package's name or description.
 Packages in a set, such as
@@ -72,9 +61,18 @@ results. The default is 20 on a terminal, and all when piped.
 .TP
 .B \-\-all
 Show all results.
+.TP
+.B \-\-update
+Update the package list first. No
+.I WORD
+is needed.
 .RE
 .IP
-A warning is printed if the index was last updated more than 5 days ago.
+On NixOS the package list is the one published for the system's nixpkgs. It is downloaded
+at the first search, and again when that nixpkgs changes.
+With a custom nixpkgs, or outside NixOS, the list is read from Nix, only with
+.BR \-\-update ,
+which takes about half a minute; each search then says how old the list is.
 .TP
 .BI "n$ info" " PACKAGE"
 Show a package's details, and whether it is installed.
@@ -127,11 +125,13 @@ The nixpkgs to search. Default:
 .BR nixpkgs .
 .RE
 .TP
-.BR "n$ \-\-help" ", " "n$ \-\-version"
-Show help, or the version.
+.BR n$ ", " "n$ \-\-help"
+Show a short description of every command.
+.TP
+.B n$ \-\-version
+Show the version.
 .SS Names from apt
 These also work:
-.BR "n$ update" " for " n$ ,
 .BR show " for " info ,
 .BR provides " for " has ,
 .BR depends " for " deps ,
@@ -190,10 +190,16 @@ The width to use instead of the terminal's.
 Where the files below are kept.
 .SH FILES
 .TP
-.I ~/.cache/nixquery/index
-The index. It can be deleted;
-.B n$
-builds it again.
+.I ~/.cache/nixquery/packages.tsv
+The available packages.
+.TP
+.I ~/.cache/nixquery/inputs.tsv
+The packages of the configuration's flake inputs.
+.TP
+.I ~/.cache/nixquery/installed.tsv
+The installed packages.
+.PP
+These three can be deleted; they are made again when needed.
 .TP
 .I ~/.config/nixquery/config
 The settings.
@@ -215,7 +221,12 @@ Files of packages that are not installed cannot be found; use
 .PP
 Packages installed by apt, dnf or Homebrew are not shown.
 .PP
-If Nix does not have the source of nixpkgs or of a flake input yet, updating the index
+The published package list has versioned sets such as
+.BR python314Packages ,
+not the alias
+.BR python3Packages .
+.PP
+If Nix does not have the source of nixpkgs or of a flake input yet, reading it
 downloads it to the store, as any Nix command would.
 .SH EXAMPLES
 .EX

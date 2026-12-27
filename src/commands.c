@@ -9,11 +9,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <time.h>
 #include <unistd.h>
 
-#include "index.h"
+#include "known.h"
 #include "match.h"
+#include "packages.h"
 #include "profiles.h"
 #include "run.h"
 #include "store_path.h"
@@ -43,24 +43,19 @@ static const char *only_argument(int argc, char **argv, const char *what) {
   return NULL;
 }
 
-/* Opens the index, and tells whether it is out of date. */
-static Db *open_index(const App *app, bool required, bool *outdated) {
-  Db *db = index_open(required);
-  char *identity = profiles_identity();
-  *outdated = db && !index_is_current(db, &app->config, identity);
-  free(identity);
-  return db;
+static Installed load_installed(const App *app) {
+  Known known = known_load(&app->config);
+  Installed installed = installed_load(&known);
+  known_free(&known);
+  return installed;
 }
 
-static void hint_outdated(const App *app, bool outdated) {
-  if (outdated) ui_hint(&app->ui, "index is out of date; run: n$");
-}
-
-/* The installed packages, with attributes and marks if there is an index. */
-static Installed load_installed(const App *app, bool *outdated) {
-  Db *db = open_index(app, false, outdated);
-  Installed installed = installed_load(db);
-  db_close(db);
+/* The installed packages with their attributes, for commands that accept those. */
+static Installed load_matched(const App *app) {
+  PackageList packages = packages_load(&app->config);
+  Installed installed = load_installed(app);
+  packages_match(&packages, &installed);
+  packages_free(&packages);
   return installed;
 }
 
@@ -130,13 +125,9 @@ static const char *mark_name(Mark mark) {
 
 /* Says why packages chosen by hand cannot be told apart. */
 static void explain_unknown_marks(const App *app) {
-  bool outdated;
-  Db *db = open_index(app, false, &outdated);
-  db_close(db);
   const char *problem = "cannot tell which system or Home Manager packages were chosen by hand";
-  if (!db) ui_error("%s: no index yet; run: n$", problem);
-  else if (!*app->config.flake) ui_error("%s: no system configuration; set it with: n$ config --flake FLAKE", problem);
-  else ui_error("%s: %s could not be read by the last update, or does not cover this computer", problem, app->config.flake);
+  if (!*app->config.flake) ui_error("%s: no system configuration; set it with: n$ config --flake FLAKE", problem);
+  else ui_error("%s: %s could not be read, or does not cover this computer", problem, app->config.flake);
 }
 
 static bool add_dependencies(Rows *rows, const Installed *installed, const char *pattern) {
@@ -171,15 +162,16 @@ int command_list(const App *app, int argc, char **argv) {
   }
   const char *pattern = argv[optind]; /* may be NULL */
 
-  bool outdated, unknown = false;
-  Installed installed = load_installed(app, &outdated);
+  update_installed(&app->config);
+  bool unknown = false;
+  Installed installed = load_installed(app);
   Rows rows = {0};
   for (size_t i = 0; i < installed.count; i++) {
     const Package *package = &installed.items[i];
-    if (pattern && !match_pattern(package->name, pattern) && !match_pattern(package->pname, pattern)) continue;
+    if (pattern && !match_pattern(package->pname, pattern)) continue;
     if (package->mark == MARK_UNKNOWN) unknown = true;
     if (only_manual && package->mark != MARK_MANUAL) continue;
-    rows_add(&rows, package->name, package->version, mark_name(package->mark));
+    rows_add(&rows, package->pname, package->version, mark_name(package->mark));
   }
   bool failed = installed.failed;
   if (dependencies && !only_manual && !failed) failed = !add_dependencies(&rows, &installed, pattern);
@@ -190,7 +182,6 @@ int command_list(const App *app, int argc, char **argv) {
   if (failed) return ERROR;
   if (only_manual && unknown) explain_unknown_marks(app);
   else if (!found && pattern) ui_error("no installed package matches \"%s\"", pattern);
-  hint_outdated(app, outdated);
   return found ? FOUND : NOTHING;
 }
 
@@ -229,8 +220,7 @@ int command_path(const App *app, int argc, char **argv) {
   }
   const char *name = argv[optind];
 
-  bool outdated;
-  Installed installed = load_installed(app, &outdated);
+  Installed installed = load_matched(app);
   StrList others = {0};
   const Package *package = installed_find(&installed, name, &others);
   const char *path = package ? choose_output(package, output) : NULL;
@@ -243,7 +233,6 @@ int command_path(const App *app, int argc, char **argv) {
   } else if (!installed.failed) {
     ui_error("\"%s\" is not installed", name);
   }
-  hint_outdated(app, outdated);
   int code = path ? FOUND : installed.failed ? ERROR : NOTHING;
   list_free(&others);
   installed_free(&installed);
@@ -329,11 +318,11 @@ static bool add_providers(Table *table, const Installed *installed, const StrLis
   for (size_t i = 0; i < profiles->count && !used; i++)
     used = follow_to_package(installed, profiles->items[i], file);
   if (!used) return false;
-  table_add(table, (const char *[]){used->name, used->version, file, ""}, NULL);
+  table_add(table, (const char *[]){used->pname, used->version, file, ""}, NULL);
   for (size_t i = 0; i < installed->count; i++) {
     const Package *package = &installed->items[i];
     if (package != used && has_in_any_output(package, file))
-      table_add(table, (const char *[]){package->name, package->version, file, "hidden"}, NULL);
+      table_add(table, (const char *[]){package->pname, package->version, file, "hidden"}, NULL);
   }
   return true;
 }
@@ -361,8 +350,8 @@ static StrList find_desktop_entries(const StrList *profiles, const char *part) {
 int command_has(const App *app, int argc, char **argv) {
   const char *name = only_argument(argc, argv, "command or desktop entry");
   if (!name) return ERROR;
-  bool outdated, found = false;
-  Installed installed = load_installed(app, &outdated);
+  bool found = false;
+  Installed installed = load_installed(app);
   StrList profiles = profiles_by_use(&installed);
   Table *table = table_new(4);
 
@@ -384,7 +373,6 @@ int command_has(const App *app, int argc, char **argv) {
   table_print(table, &app->ui);
   int code = found ? FOUND : installed.failed ? ERROR : NOTHING;
   if (code == NOTHING) ui_error("no installed package provides \"%s\"", name);
-  hint_outdated(app, outdated);
   list_free(&profiles);
   installed_free(&installed);
   return code;
@@ -392,18 +380,15 @@ int command_has(const App *app, int argc, char **argv) {
 
 /* ---- search ---- */
 
-enum { TERMINAL_LIMIT = 20, OLD_AFTER_DAYS = 5, SECONDS_PER_DAY = 86400 };
+enum { TERMINAL_LIMIT = 20 };
 
 typedef struct {
-  char *text; /* holds the fields of entry */
   Entry entry;
   int order; /* lower is better: a Rank, or the number of edits */
   bool installed;
 } Result;
 
 typedef struct {
-  const StrList *words;
-  bool similar; /* look for similar names instead */
   Result *items;
   size_t count;
 } Results;
@@ -420,49 +405,31 @@ static int count_edits(const Entry *entry, const StrList *words) {
   return total;
 }
 
-static void visit_package(const char *key, const char *value, void *context) {
-  Results *results = context;
-  size_t attr_length = strlen(key) - strlen("pkg:");
-  char *text = str_format("%s\t%s", key + strlen("pkg:"), value);
-  text[attr_length] = '\0';
-  char *rest = text + attr_length + 1;
-  Entry entry = {.attr = text};
-  entry.pname = str_next(&rest, '\t');
-  entry.version = rest ? str_next(&rest, '\t') : "";
-  entry.description = rest ? rest : "";
-
-  int order = results->similar ? count_edits(&entry, results->words) : (int)match_entry(&entry, results->words);
-  if (order < 0 || (!results->similar && order == NO_MATCH)) {
-    free(text);
-    return;
+/* The packages that match, or have a similar name instead. */
+static Results find_packages(const PackageList *packages, const StrList *words, bool similar) {
+  Results results = {0};
+  for (size_t i = 0; i < packages->count; i++) {
+    const Entry *entry = &packages->items[i];
+    int order = similar ? count_edits(entry, words) : (int)match_entry(entry, words);
+    if (order < 0 || (!similar && order == NO_MATCH)) continue;
+    if (results.count % 256 == 0)
+      results.items = mem_resize(results.items, results.count + 256, sizeof *results.items);
+    results.items[results.count++] = (Result){.entry = *entry, .order = order};
   }
-  if (results->count % 256 == 0)
-    results->items = mem_resize(results->items, results->count + 256, sizeof *results->items);
-  results->items[results->count++] = (Result){.text = text, .entry = entry, .order = order};
-}
-
-static void visit_installed(const char *key, const char *value, void *context) {
-  (void)key;
-  list_add(context, value);
-}
-
-/* Reads the matching packages from the index. */
-static Results find_packages(Db *db, const StrList *words, bool similar) {
-  Results results = {.words = words, .similar = similar};
-  StrList installed = {0};
-  db_each(db, "pkg:", visit_package, &results);
-  db_each(db, "path:", visit_installed, &installed);
-  list_sort(&installed);
-  for (size_t i = 0; i < results.count; i++)
-    results.items[i].installed = list_has_sorted(&installed, results.items[i].entry.attr);
-  list_free(&installed);
   return results;
 }
 
-static void results_free(Results *results) {
-  for (size_t i = 0; i < results->count; i++) free(results->items[i].text);
-  free(results->items);
-  *results = (Results){0};
+static void mark_installed(Results *results, const App *app, const PackageList *packages) {
+  Installed installed = load_installed(app);
+  packages_match(packages, &installed);
+  StrList names = {0};
+  for (size_t i = 0; i < installed.count; i++)
+    list_add(&names, installed.items[i].attribute ? installed.items[i].attribute : installed.items[i].pname);
+  list_sort(&names);
+  for (size_t i = 0; i < results->count; i++)
+    results->items[i].installed = list_has_sorted(&names, results->items[i].entry.attr);
+  list_free(&names);
+  installed_free(&installed);
 }
 
 static int compare_results(const void *a, const void *b) {
@@ -499,17 +466,8 @@ static void merge_duplicates(Results *results) {
     }
     last->installed = last->installed || result->installed;
     if (result->order < last->order) last->order = result->order;
-    free(result->text);
   }
   results->count = kept;
-}
-
-/* The days since the last update if that is too long ago, else 0. */
-static long days_if_old(Db *db) {
-  char *updated = db_get(db, "meta:updated");
-  long long age = updated ? (long long)time(NULL) - atoll(updated) : 0;
-  free(updated);
-  return age > OLD_AFTER_DAYS * SECONDS_PER_DAY ? (long)(age / SECONDS_PER_DAY) : 0;
 }
 
 /* A positive number, or 0 if the text is not one. */
@@ -541,30 +499,43 @@ static void print_results(const Results *results, size_t limit, const App *app) 
 }
 
 int command_search(const App *app, int argc, char **argv) {
-  static const struct option options[] = {{"all", no_argument, NULL, 'a'}, {"limit", required_argument, NULL, 'l'}, {0}};
+  static const struct option options[] = {{"all", no_argument, NULL, 'a'}, {"limit", required_argument, NULL, 'l'},
+                                         {"update", no_argument, NULL, 'u'}, {0}};
+  bool update = false;
   size_t limit = app->ui.terminal ? TERMINAL_LIMIT : SIZE_MAX;
   for (int option; (option = next_option(argc, argv, options)) != -1;) {
     if (option == '?') return ERROR;
+    if (option == 'u') update = true;
+    if (option == 'u') continue;
     limit = option == 'a' ? SIZE_MAX : parse_limit(optarg);
     if (limit > 0) continue;
     ui_error("--limit needs a number above 0");
     return ERROR;
   }
   StrList words = {argv + optind, (size_t)(argc - optind)};
-  if (words.count == 0 || list_has(&words, "")) {
+  if ((words.count == 0 && !update) || list_has(&words, "")) {
     ui_error(words.count ? "a search word cannot be empty" : "search needs a word");
     return ERROR;
   }
 
-  bool outdated, has_set = false;
-  Db *db = open_index(app, true, &outdated);
-  if (!db) return ERROR;
-  long days = days_if_old(db);
-  Results results = find_packages(db, &words, false);
-  bool similar = results.count == 0;
-  if (similar) results = find_packages(db, &words, true);
-  db_close(db);
+  update_packages(&app->config, update);
+  PackageList packages = packages_load(&app->config);
+  if (packages.count == 0) {
+    ui_error("no package list yet; run: n$ search --update");
+    packages_free(&packages);
+    return ERROR;
+  }
+  if (words.count == 0) {
+    ui_note("The package list has %zu packages.", packages.count);
+    packages_free(&packages);
+    return FOUND;
+  }
 
+  bool has_set = false;
+  Results results = find_packages(&packages, &words, false);
+  bool similar = results.count == 0;
+  if (similar) results = find_packages(&packages, &words, true);
+  if (results.count) mark_installed(&results, app, &packages);
   for (size_t i = 0; i < words.count; i++) has_set = has_set || strpbrk(words.items[i], ".#");
   if (!has_set) merge_duplicates(&results);
   if (results.count) qsort(results.items, results.count, sizeof *results.items, compare_results);
@@ -575,20 +546,19 @@ int command_search(const App *app, int argc, char **argv) {
   free(text);
   print_results(&results, limit, app);
   if (results.count > limit) ui_hint(&app->ui, "%zu more; use --all or --limit N", results.count - limit);
-  if (days) ui_warn("index was last updated %ld days ago; run: n$", days);
-  hint_outdated(app, outdated);
+  if (!update) remind_update(&app->config);
   int code = results.count ? FOUND : NOTHING;
-  results_free(&results);
+  free(results.items);
+  packages_free(&packages);
   return code;
 }
 
 /* ---- info, deps and used-by ---- */
 
 /* Says that there is no such package, with up to three similar names. */
-static void print_unknown(const char *name, Db *db) {
+static void print_unknown(const char *name, const PackageList *packages) {
   char *names = str_copy("");
-  Results similar = {0};
-  if (db) similar = find_packages(db, &(StrList){(char *[]){(char *)name}, 1}, true);
+  Results similar = find_packages(packages, &(StrList){(char *[]){(char *)name}, 1}, true);
   if (similar.count) qsort(similar.items, similar.count, sizeof *similar.items, compare_results);
   for (size_t i = 0; i < similar.count && i < 3; i++) {
     char *longer = str_format("%s%s%s", names, i ? ", " : "; similar names: ", similar.items[i].entry.attr);
@@ -596,7 +566,7 @@ static void print_unknown(const char *name, Db *db) {
     names = longer;
   }
   ui_error("no package \"%s\"%s", name, names);
-  results_free(&similar);
+  free(similar.items);
   free(names);
 }
 
@@ -608,9 +578,9 @@ static char *query_info(const App *app, const char *name, int *code) {
   char *rows = run_nix_file("info.nix", args, 3, &problem);
   if (rows && *rows) return rows;
   if (rows) {
-    Db *db = index_open(false);
-    print_unknown(name, db);
-    db_close(db);
+    PackageList packages = packages_load(&app->config);
+    print_unknown(name, &packages);
+    packages_free(&packages);
   } else {
     ui_error("%s", problem);
   }
@@ -627,7 +597,7 @@ static const Package *find_exact(const Installed *installed, const StrList *path
     if (package) return package;
   }
   const Package *package = installed_find(installed, name, NULL);
-  return package && strcmp(package->name, name) == 0 ? package : NULL;
+  return package && strcmp(package->attribute ? package->attribute : package->pname, name) == 0 ? package : NULL;
 }
 
 static void add_field(Table *table, const char *name, const char *value) {
@@ -657,8 +627,7 @@ int command_info(const App *app, int argc, char **argv) {
   add_field(table, "from", from);
   free(from);
 
-  bool outdated;
-  Installed installed = load_installed(app, &outdated);
+  Installed installed = load_matched(app);
   const Package *package = find_exact(&installed, &paths, name);
   Mark mark = package ? package->mark : MARK_UNKNOWN;
   if (!installed.failed)
@@ -666,7 +635,6 @@ int command_info(const App *app, int argc, char **argv) {
                                   : mark == MARK_AUTOMATIC ? "yes, automatic" : "yes");
   if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
   table_print(table, &app->ui);
-  hint_outdated(app, outdated);
   installed_free(&installed);
   list_free(&paths);
   free(rows);
@@ -680,7 +648,7 @@ static void rows_add_others(Rows *rows, const Installed *installed, const StrLis
     StoreName name = store_name_parse(path);
     bool is_own = own && strcmp(name.pname, own->pname) == 0 && strcmp(name.version, own->version) == 0;
     const Package *package = installed_owner(installed, path);
-    if (package && !is_own) rows_add(rows, package->name, package->version, "");
+    if (package && !is_own) rows_add(rows, package->pname, package->version, "");
     else if (!is_own && !is_part_of_profile(installed, path)) rows_add(rows, name.pname, name.version, "dependency");
     store_name_free(&name);
   }
@@ -704,9 +672,8 @@ static bool query_paths(const App *app, const char *name, StrList *paths, int *c
 int command_deps(const App *app, int argc, char **argv) {
   const char *name = only_argument(argc, argv, "package");
   if (!name) return ERROR;
-  bool outdated;
   int code = FOUND;
-  Installed installed = load_installed(app, &outdated);
+  Installed installed = load_matched(app);
   const Package *package = installed_find(&installed, name, NULL);
   StrList paths = {0}, needed = {0};
   Rows rows = {0};
@@ -726,32 +693,27 @@ int command_deps(const App *app, int argc, char **argv) {
     }
   }
   rows_print(&rows, app);
-  hint_outdated(app, outdated);
   list_free(&needed);
   list_free(&paths);
   installed_free(&installed);
   return code;
 }
 
-/* The pname of the installed package, else what the index says, else the name itself. */
+/* The pname of the installed package, else what the package list says, else the name itself. */
 static char *wanted_pname(const App *app, const Package *package, const char *name) {
   if (package) return str_copy(package->pname);
-  bool outdated;
-  Db *db = open_index(app, false, &outdated);
-  char *key = str_format("pkg:%s", name);
-  char *value = db ? db_get(db, key) : NULL;
-  free(key);
-  db_close(db);
-  if (!value) return str_copy(name);
-  value[strcspn(value, "\t")] = '\0';
-  return value;
+  PackageList packages = packages_load(&app->config);
+  char *pname = NULL;
+  for (size_t i = 0; !pname && i < packages.count; i++)
+    if (strcmp(packages.items[i].attr, name) == 0) pname = str_copy(packages.items[i].pname);
+  packages_free(&packages);
+  return pname ? pname : str_copy(name);
 }
 
 int command_used_by(const App *app, int argc, char **argv) {
   const char *name = only_argument(argc, argv, "package");
   if (!name) return ERROR;
-  bool outdated;
-  Installed installed = load_installed(app, &outdated);
+  Installed installed = load_matched(app);
   const Package *package = installed_find(&installed, name, NULL);
   char *pname = wanted_pname(app, package, name);
   StrList closure = {0}, targets = {0}, referrers = {0}, users = {0};
@@ -776,7 +738,6 @@ int command_used_by(const App *app, int argc, char **argv) {
   if (code == NOTHING && targets.count) ui_error("no installed package needs %s", name);
   else if (code == NOTHING) ui_error("nothing installed contains \"%s\"", name);
   rows_print(&rows, app);
-  hint_outdated(app, outdated);
   list_free(&users);
   list_free(&referrers);
   list_free(&targets);
@@ -843,21 +804,7 @@ int command_config(const App *app, int argc, char **argv) {
   if (nixpkgs || !changed)
     table_add(table, (const char *[]){"nixpkgs", config.nixpkgs, config.nixpkgs_is_default ? is_default : ""}, NULL);
   table_print(table, &app->ui);
-  if (changed) ui_hint(&app->ui, "Run n$ to update the index.");
+  if (nixpkgs) ui_hint(&app->ui, "To read its packages, run: n$ search --update");
   config_free(&config);
   return FOUND;
-}
-
-/* ---- update ---- */
-
-int command_update(const App *app, int argc, char **argv) {
-  static const struct option options[] = {{"if-needed", no_argument, NULL, 'n'}, {0}};
-  bool only_if_needed = false;
-  for (int option; (option = next_option(argc, argv, options)) != -1; only_if_needed = true)
-    if (option == '?') return ERROR;
-  if (optind < argc) {
-    ui_error("updating the index takes no package; see: n$ --help");
-    return ERROR;
-  }
-  return update_index(&app->config, only_if_needed);
 }

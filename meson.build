@@ -18,19 +18,22 @@ if host_machine.system() == 'darwin'
 endif
 
 deps = [
-  cc.find_library('leveldb', has_headers: 'leveldb/c.h'),
+  dependency('libbrotlidec'),
+  dependency('libcurl'),
   dependency('libcjson'),
 ]
 
 lib = static_library('nixquery',
   'src/str.c',
   'src/store_path.c',
-  'src/db.c',
   'src/match.c',
   'src/run.c',
   'src/ui.c',
   'src/config.c',
-  'src/index.c',
+  'src/cache.c',
+  'src/known.c',
+  'src/packages.c',
+  'src/remote.c',
   'src/profiles.c',
   'src/update.c',
   'src/commands.c',
@@ -38,17 +41,19 @@ lib = static_library('nixquery',
 
 n = executable('n$', 'src/main.c', link_with: lib, dependencies: deps, install: true)
 
-foreach name : ['store_path', 'db', 'match', 'run', 'ui', 'config', 'profiles', 'update']
+encoder = dependency('libbrotlienc') # only for tests
+
+foreach name : ['store_path', 'match', 'run', 'ui', 'config', 'profiles', 'packages', 'remote']
   test(name, executable('test_' + name, 'tests/test_' + name + '.c',
-    include_directories: 'src', link_with: lib, dependencies: deps),
+    include_directories: 'src', link_with: lib, dependencies: [deps, encoder]),
     env: {'TEST_DIR': meson.current_source_dir() / 'tests'})
 endforeach
 
-install_data('nix/common.nix', 'nix/set.nix', 'nix/paths.nix', 'nix/system.nix', 'nix/info.nix',
+install_data('nix/common.nix', 'nix/set.nix', 'nix/inputs.nix', 'nix/manual.nix', 'nix/info.nix',
   install_dir: nix_dir)
 
 test('commands', files('tests/commands.sh'),
-  args: [n, executable('set_key', 'tests/set_key.c', include_directories: 'src', link_with: lib, dependencies: deps)],
+  args: [n, executable('pack', 'tests/pack.c', dependencies: encoder)],
   env: {'TEST_DIR': meson.current_source_dir() / 'tests'},
   timeout: 120)
 

@@ -1,7 +1,7 @@
 #!/bin/sh
-# commands.sh N SET_KEY: runs the built n$ (N) against a fake store and compares its output.
+# commands.sh N PACK: runs the built n$ (N) against a fake store and compares its output.
 set -u
-n=$1 set_key=$2
+n=$1 pack=$2
 base=$(mktemp -d) && base=$(cd "$base" && pwd -P)
 trap 'rm -rf "$base"' EXIT
 "$TEST_DIR/fake-store.sh" "$base" || exit 1
@@ -14,6 +14,22 @@ unset NIXQUERY_TTY STUB_FAIL STUB_LOG
 mkdir -p "$HOME" "$XDG_CONFIG_HOME/nixquery"
 settings=$XDG_CONFIG_HOME/nixquery/config
 echo "flake=/config" > "$settings"
+
+# The published package lists, and the version of the running NixOS
+releases=$base/releases release=nixos/26.11/nixos-26.11.3221.1fbe61b5b277
+export NIXQUERY_RELEASES="file://$releases" NIXQUERY_VERSION_FILE="$base/version"
+echo 26.11.20261220.1fbe61b > "$NIXQUERY_VERSION_FILE"
+mkdir -p "$releases/files/$release"
+sh "$TEST_DIR/data/make-packages.sh" published | "$pack" > "$releases/files/$release/packages.json.br" || exit 1
+for place in nixos/26.11 nixos/unstable nixos/26.11-small nixos/unstable-small nixpkgs; do
+  mkdir -p "$releases/listing/$place"
+done
+echo "<Prefix>$release/</Prefix>" > "$releases/listing/nixos/26.11/nixos-26.11"
+: > "$releases/listing/nixos/unstable/nixos-26.11pre"
+: > "$releases/listing/nixos/26.11-small/nixos-26.11"
+: > "$releases/listing/nixos/unstable-small/nixos-26.11pre"
+: > "$releases/listing/nixpkgs/nixpkgs-26.11pre"
+cache=$XDG_CACHE_HOME/nixquery
 
 failures=0
 hash=000000000000000000000000000000
@@ -38,43 +54,51 @@ has_text() { # WHAT TEXT PART
 }
 section() { [ $failures -eq 0 ] || { echo "stopping before: $1" >&2; exit 1; }; }
 
-section "list, path and has without an index"
-run list 'jq'
-is "list without an index" "$out" "jq${t}1.7${t}
-jq${t}1.8.2${t}"
+section "path and has with nothing cached"
 run path jq
-is "path without an index" "$out" "$NIX_STORE_DIR/${hash}10-jq-1.8.2-bin"
+is "path with nothing cached" "$out" "$NIX_STORE_DIR/${hash}10-jq-1.8.2-bin"
 run has rg
-is "has without an index" "$out" "ripgrep${t}15.2.0${t}bin/rg${t}"
+is "has with nothing cached" "$out" "ripgrep${t}15.2.0${t}bin/rg${t}"
+is "only list writes the installed list" "$(ls "$XDG_CACHE_HOME" 2>/dev/null)" ""
+
+section "list when the configuration cannot be read"
+export STUB_FAIL=manual
+run list jq
+is "list: no marks" "$out" "jq${t}1.7${t}
+jq${t}1.8.2${t}"
+has_text "list: says that it cannot read" "$err" "cannot read /config: manual failed"
 run list --manual
-has_text "list --manual without an index says why" "$err" "no index yet; run: n\$"
+has_text "list --manual says why" "$err" "/config could not be read"
 is "list --manual still lists nix profile packages" "$out" "cowsay${t}3.8.4${t}manual
 firefox${t}163.0${t}manual"
+unset STUB_FAIL
 
 section "list"
-run
-is "update" "$code" 0
+run list
+is "list: reads the configuration once" "$err" "Reading which packages /config chooses by hand."
 run list
 is "list, piped" "$out" "coreutils-full${t}9.12${t}automatic
 cowsay${t}3.8.4${t}manual
 curl${t}8.17.0${t}manual
 firefox${t}162.0.1${t}automatic
 firefox${t}163.0${t}manual
+gnome-calculator${t}49.1${t}automatic
 htop${t}3.4.1${t}automatic
 jq${t}1.7${t}automatic
 jq${t}1.8.2${t}automatic
 nixos-enter${t}${t}automatic
 procps${t}4.0.7${t}automatic
-ripgrep${t}15.2.0${t}manual
-tools#calc${t}49.1${t}automatic"
+ripgrep${t}15.2.0${t}manual"
 is "list exit code" "$code" 0
-is "list, piped, has no hints" "$err" ""
+listed=$out
+export STUB_LOG=$base/log
+run list
+is "list again: the same, without Nix" "$out$err$(cat "$STUB_LOG" 2>/dev/null)" "$listed"
+unset STUB_LOG
 run_tty list 'c*'
 is "list on a terminal" "$out" "coreutils-full   9.12     automatic
 cowsay           3.8.4
 curl             8.17.0"
-run_tty list calculator
-is "list finds the pname too" "$out" "tools#calc   49.1   automatic"
 run list --manual
 is "list --manual" "$out" "cowsay${t}3.8.4${t}manual
 curl${t}8.17.0${t}manual
@@ -96,16 +120,21 @@ is "list with two patterns" "$code" 2
 run list --nonsense
 is "list with an unknown option" "$code" 2
 
-export STUB_FAIL=system
-"$set_key" "$XDG_CACHE_HOME/nixquery/index" meta:flake /elsewhere
-run
-unset STUB_FAIL
-is "update without a configuration" "$code" 0
+# Only a profile of the user's own changes, as after nix-env or nix profile
+export NIXQUERY_PROFILES="$base/profiles/system::$base/profiles/user::$base/profiles/default"
+run list
+is "nix-env: the list is updated without reading the configuration" "$err" ""
+is "nix-env: with the same marks" "$out" "$(printf '%s\n' "$listed" "foo${t}1.0${t}automatic" | LC_ALL=C sort)"
+# Another system profile, as after a rebuild
+export NIXQUERY_PROFILES="$base/profiles/system"
+run list cowsay
+is "a rebuild: the list is updated" "$out$err" "cowsay${t}3.8.4${t}automaticReading which packages /config chooses by hand."
+export NIXQUERY_PROFILES="$base/profiles/system::$base/profiles/user::$base/profiles/default" STUB_FAIL=manual
 run list ripgrep
-is "no mark when it is not known" "$out" "ripgrep${t}15.2.0${t}"
-run list --manual
-has_text "list --manual says why" "$err" "/config could not be read"
-run
+is "a rebuild: old marks are used if new ones cannot be read" "$out" "ripgrep${t}15.2.0${t}manual"
+unset STUB_FAIL
+NIXQUERY_PROFILES=$system_and_user
+run list
 
 section "path"
 run path jq
@@ -125,12 +154,22 @@ has_text "path: names the other" "$err" "${hash}13-firefox-162.0.1"
 is "path: exit code" "$code" 0
 run path gnome-calculator
 is "path by pname" "$out" "$NIX_STORE_DIR/${hash}18-gnome-calculator-49.1"
-run path 'tools#calc'
-is "path by attribute" "$out" "$NIX_STORE_DIR/${hash}18-gnome-calculator-49.1"
 run path Ripgrep
 is "path is exact" "$out$code" 1
 run path
 is "path without a package" "$code" 2
+
+section "the first search"
+run search cowsay
+is "the first search downloads the list" "$out" "cowsay${t}3.8.4${t}installed${t}Program which generates ASCII pictures of a cow with a message"
+is "the first search says so" "$err" "Reading the packages of /config's flake inputs.
+Downloading the package list of nixpkgs 1fbe61b."
+run list
+is "the installed list does not depend on the package list" "$out" "$listed"
+
+section "path by attribute"
+run path 'tools#calc'
+is "path by attribute" "$out" "$NIX_STORE_DIR/${hash}18-gnome-calculator-49.1"
 
 section "has"
 run_tty has uptime
@@ -143,11 +182,11 @@ run has .rg-wrapped
 is "has: internal files" "$out$code" 1
 is "has: nothing found" "$err" 'n$: no installed package provides ".rg-wrapped"'
 run has calculator
-is "has: part of a desktop entry" "$out" "tools#calc${t}49.1${t}share/applications/org.gnome.Calculator.desktop${t}"
+is "has: part of a desktop entry" "$out" "gnome-calculator${t}49.1${t}share/applications/org.gnome.Calculator.desktop${t}"
 run has org.gnome.Calculator
-is "has: desktop entry" "$out" "tools#calc${t}49.1${t}share/applications/org.gnome.Calculator.desktop${t}"
+is "has: desktop entry" "$out" "gnome-calculator${t}49.1${t}share/applications/org.gnome.Calculator.desktop${t}"
 run has org.gnome.Calculator.desktop
-is "has: desktop entry file" "$out" "tools#calc${t}49.1${t}share/applications/org.gnome.Calculator.desktop${t}"
+is "has: desktop entry file" "$out" "gnome-calculator${t}49.1${t}share/applications/org.gnome.Calculator.desktop${t}"
 run has htop
 is "has: a folder that is a link" "$out" "htop${t}3.4.1${t}bin/htop${t}"
 run has openssl
@@ -220,7 +259,7 @@ done
 
 run search requests
 is "search: duplicates are merged" "$out" "python312Packages.requests${t}2.31.0${t}${t}HTTP library for Python
-python3Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
+python313Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
 run search python314Packages.requests
 is "search: a dotted word finds its own set" "$out" "python314Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
 run search packages.requests
@@ -247,37 +286,119 @@ is "search: one empty word" "$out$code" 2
 run search
 is "search: no word" "$out$code" 2
 
-section "an old index"
-index=$XDG_CACHE_HOME/nixquery/index
-updated_ago() { "$set_key" "$index" meta:updated $(($(date +%s) - $1)); }
-day=86400
+section "updating the package list"
+packages=$cache/packages.tsv
+no_nix() { [ ! -e "$STUB_LOG" ] || ! grep -qE '^nix(-instantiate)? ' "$STUB_LOG"; }
+export STUB_LOG=$base/log
+rm -f "$STUB_LOG"
 run search cowsay
-fresh=$out
-updated_ago $((5 * day - 60))
+result=$out
+is "the same revision: nothing is updated" "$err$(no_nix || echo ran)" ""
+touch -t 202001010000 "$packages"
 run search cowsay
-is "search: not yet 5 days old" "$err" ""
-updated_ago $((5 * day + 60))
-run search cowsay
-is "search: just over 5 days, piped" "$err" 'n$: warning: index was last updated 5 days ago; run: n$'
-is "search: a warning does not change the results" "$out$code" "${fresh}0"
-updated_ago $((12 * day + 60))
-run_tty search cowsay
-is "search: 12 days, on a terminal" "$err" 'n$: warning: index was last updated 12 days ago; run: n$'
-run search qqqqqqqq
-has_text "search: warned when nothing is found" "$err" "12 days ago"
-is "search: warned, exit code" "$code" 1
-run list cowsay
-is "list does not warn about age" "$err" ""
-run_tty has rg
-is "has does not warn about age" "$err" ""
-updated_ago 0
+is "the same revision: its age does not matter" "$err" ""
+unset STUB_LOG
 
-section "search without an index"
-mv "$XDG_CACHE_HOME/nixquery" "$base/kept"
-run search ripgrep
-is "search without an index" "$out$code" 2
-is "search without an index, message" "$err" 'n$: no index yet; run: n$'
-mv "$base/kept" "$XDG_CACHE_HOME/nixquery"
+echo 26.11.20270101.2222222 > "$NIXQUERY_VERSION_FILE"
+run search cowsay
+is "a new revision without a list: the old one is used" "$out$code" "${result}0"
+has_text "a new revision without a list: says so" "$err" 'nixpkgs 2222222 has no published package list; to read it from Nix, run: n$ search --update'
+has_text "a new revision without a list: warns" "$err" "the package list is not from the current nixpkgs"
+new=nixos/unstable/nixos-26.11pre9.2222222abc
+echo "<Prefix>$new/</Prefix>" > "$releases/listing/nixos/unstable/nixos-26.11pre"
+mkdir -p "$releases/files/$new"
+echo '{"packages":{"cowsay":{"pname":"cowsay","version":"4.0","meta":{}}},"version":2}' | "$pack" > "$releases/files/$new/packages.json.br"
+run search cowsay
+is "a new revision: updated" "$out" "cowsay${t}4.0${t}installed${t}"
+is "a new revision: says so" "$err" "Downloading the package list of nixpkgs 2222222."
+mv "$releases" "$base/offline"
+run search cowsay
+is "offline: not needed for the same revision" "$out$err" "cowsay${t}4.0${t}installed${t}"
+echo 26.11.20270202.3333333 > "$NIXQUERY_VERSION_FILE"
+run search cowsay
+is "offline: the old list is used" "$out$code" "cowsay${t}4.0${t}installed${t}0"
+has_text "offline: says so" "$err" "cannot download the package list"
+run search --update cowsay
+is "offline: --update keeps the old list too" "$out" "cowsay${t}4.0${t}installed${t}"
+mv "$base/offline" "$releases"
+run search --update cowsay
+is "no published list: --update reads it from Nix" "$out" "$result"
+has_text "no published list: says so" "$err" "Reading the packages of nixpkgs."
+run search python3Packages.
+is "read from Nix: the extra sets" "$out" "python3Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
+is "read from Nix for this revision: no reminder" "$err" ""
+echo 26.11.20261220.1fbe61b > "$NIXQUERY_VERSION_FILE"
+run search --update
+is "--update alone" "$out$code" 0
+has_text "--update alone: counts" "$err" "The package list has 49 packages."
+
+section "a custom nixpkgs"
+printf 'flake=/config\nnixpkgs=/my/nixpkgs\n' > "$settings"
+run search cowsay
+is "custom: not updated by itself" "$out" "$result"
+has_text "custom: another nixpkgs" "$err" "the package list is not from the current nixpkgs"
+run search --update cowsay
+is "custom: --update" "$out" "$result"
+has_text "custom: --update reads it" "$err" "Reading the packages of /my/nixpkgs."
+reminder='To update it, run: n$ search --update'
+run search cowsay
+is "custom: reminder, today" "$err" "Package list last updated today. $reminder"
+is "custom: the reminder does not change the results" "$out$code" "${result}0"
+days_ago() { touch -t "$(date -d "$1 days ago" +%Y%m%d%H%M 2>/dev/null || date -v "-$1d" +%Y%m%d%H%M)" "$packages"; }
+days_ago 1
+run search cowsay
+is "custom: reminder, one day" "$err" "Package list last updated 1 day ago. $reminder"
+days_ago 12
+run_tty search qqqqqqqq
+is "custom: reminder at every search" "$err" "n\$: no package matches \"qqqqqqqq\"
+Package list last updated 12 days ago. $reminder"
+run list cowsay
+is "custom: no reminder for the installed list" "$err" ""
+export STUB_FAIL=search
+run search --update cowsay
+is "custom: a failed update keeps the old list" "$out" "$result"
+has_text "custom: a failed update says why" "$err" "cannot read the packages of /my/nixpkgs: search failed"
+unset STUB_FAIL
+export STUB_FAIL="set-rPackages"
+run search --update cowsay
+has_text "custom: one set fails" "$err" "skipped rPackages: set-rPackages failed"
+is "custom: one set fails, the rest is there" "$out" "$result"
+unset STUB_FAIL
+
+section "outside NixOS"
+echo "flake=/config" > "$settings"
+rm -r "$cache" "$NIXQUERY_VERSION_FILE"
+run search cowsay
+is "no list yet" "$out$code" 2
+has_text "no list yet: what to do" "$err" 'n$: no package list yet; run: n$ search --update'
+run search --update cowsay
+is "outside NixOS: --update reads it from Nix" "$out" "$result"
+run search cowsay
+is "outside NixOS: reminder" "$err" "Package list last updated today. $reminder"
+echo 26.11.20261220.1fbe61b > "$NIXQUERY_VERSION_FILE"
+
+section "flake inputs"
+mkdir -p "$HOME/flake"
+echo one > "$HOME/flake/flake.lock"
+echo "flake=$HOME/flake" > "$settings"
+run search 'zen-browser#'
+is "inputs: read" "$out" "zen-browser#twilight${t}1.28t${t}${t}Private web browser"
+run search 'zen-browser#'
+is "inputs: read once" "$err" ""
+echo two > "$HOME/flake/flake.lock"
+export STUB_FAIL=inputs
+run search 'zen-browser#'
+is "inputs: the old ones are used if they cannot be read" "$out" "zen-browser#twilight${t}1.28t${t}${t}Private web browser"
+has_text "inputs: says so" "$err" "cannot read $HOME/flake's flake inputs: inputs failed"
+run search 'zen-browser#'
+is "inputs: not tried at every search" "$err" ""
+unset STUB_FAIL
+echo three > "$HOME/flake/flake.lock"
+run search 'zen-browser#'
+is "inputs: read again when flake.lock changes" "$err" "Reading the packages of $HOME/flake's flake inputs."
+echo "flake=/config" > "$settings"
+run search cowsay
+run list
 
 section "info"
 run info ripgrep
@@ -367,17 +488,14 @@ is "config: one bad value changes nothing" "$code$(cat "$settings")" "2flake=/co
 mkdir -p "$HOME/dotfiles"
 run_tty config --flake '~/dotfiles'
 is "config --flake" "$out" "flake   $HOME/dotfiles"
-is "config: what to do next" "$err" 'Run n$ to update the index.'
+is "config: nothing to do" "$err" ""
 is "config --flake is saved" "$(cat "$settings")" "flake=$HOME/dotfiles"
 run config --flake /other --nixpkgs github:x/y
 is "config: both" "$out" "flake${t}/other${t}
 nixpkgs${t}github:x/y${t}"
 is "config, piped, has no hints" "$err" ""
-run_tty list ripgrep
-is "a changed setting: hint" "$err" 'index is out of date; run: n$'
-is "a changed setting: still works" "$out$code" "ripgrep   15.2.00"
-run list ripgrep
-is "a changed setting: no hint when piped" "$err" ""
+run_tty config --nixpkgs github:x/y
+is "config: what to do next" "$err" 'To read its packages, run: n$ search --update'
 run config --nixpkgs default --flake /config
 is "config: default restores" "$out" "flake${t}/config${t}
 nixpkgs${t}nixpkgs${t}default"
@@ -405,30 +523,16 @@ same provides has rg
 same depends deps ripgrep
 same rdepends used-by openssl
 
-section "updating"
-rm -f "$base/log"
-export STUB_LOG=$base/log
-run --if-needed
-is "--if-needed does nothing" "$code$out$err" 0
-run update --if-needed
-is "update --if-needed" "$code$out$err" 0
-[ -e "$STUB_LOG" ] && is "--if-needed does not run Nix" "$(cat "$STUB_LOG")" ""
-run update
-is "update" "$code$out" 0
-unset STUB_LOG
-has_text "the summary: packages" "$err" "Packages             45 + 3 in extra sets"
-has_text "the summary: flake inputs" "$err" "Flake inputs         2"
-has_text "the summary: installed" "$err" "Installed            12, 4 chosen by hand"
-has_text "the summary: time" "$err" "Index updated in "
-run update ripgrep
-is "update takes no package" "$code" 2
-
 section "help and errors"
 run --help
 is "--help" "$code$err" 0
-for word in list search info has deps used-by path config --if-needed; do has_text "--help: $word" "$out" "$word"; done
+for word in list search info has deps used-by path config --update; do has_text "--help: $word" "$out" "$word"; done
 case $out in *rdepends*|*'n$ provides'*) is "--help does not list aliases" "$out" "" ;; esac
 help=$out
+run
+is "n$ alone shows the help" "$out$err$code" "${help}0"
+run update
+is "there is no update command" "$out$code" 2
 run search --help
 is "search --help" "$out$code" "${help}0"
 run --version
@@ -445,16 +549,23 @@ is "an unknown option" "$out$code" 2
 
 old_path=$PATH
 mkdir "$base/tools"
-for tool in cat; do ln -s "$(command -v $tool)" "$base/tools/$tool"; done
+for tool in cat rm; do ln -s "$(command -v $tool)" "$base/tools/$tool"; done
 PATH=$base/tools
-for command in '' 'list' 'info ripgrep' 'has rg' 'path jq' 'deps hello' 'used-by jq' 'config --flake /x'; do
+for command in 'info ripgrep' 'deps hello' 'used-by jq' 'config --flake /x'; do
   # shellcheck disable=SC2086
   run $command
   is "without Nix: $command" "$out$code" 2
   has_text "without Nix, message: $command" "$err" 'Nix was not found; is it installed and on your PATH?'
 done
 run search cowsay
-is "search needs no Nix" "$code" 0
+is "search needs no Nix" "$out$err$code" "${result}0"
+run list
+is "list needs no Nix" "$out$err$code" "${listed}0"
+run has rg
+is "has needs no Nix" "$code" 0
+rm "$cache/installed.tsv"
+run list
+is "list without Nix or an installed list" "$out$code" 2
 PATH=$old_path
 
 section "end"
