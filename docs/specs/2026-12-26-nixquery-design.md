@@ -40,7 +40,7 @@ text files in its cache, and its settings, written by `n$ config`.
 | `n$ info PACKAGE` | Show a package's details |
 | `n$ has NAME` | Find the installed package with a command or desktop entry |
 | `n$ deps PACKAGE` | What a package needs |
-| `n$ deps-on PACKAGE` | Installed packages that need it |
+| `n$ deps-on PACKAGE` | What depends on a package |
 | `n$ path PACKAGE` | Print an installed package's store path |
 | `n$ config` | Show or change settings |
 

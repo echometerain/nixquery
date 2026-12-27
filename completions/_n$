@@ -14,7 +14,7 @@ _nixquery() {
     "info:show a package's details"
     'has:find what provides a command or desktop entry'
     'deps:show what a package needs'
-    'deps-on:show the installed packages that need it'
+    'deps-on:show what depends on a package'
     "path:print an installed package's store path"
     'config:show or change settings'
   )

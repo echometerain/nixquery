@@ -9,7 +9,7 @@ for name in 'n$' nqr
     complete -c $name -n "not __fish_seen_subcommand_from $all" -a info -d "Show a package's details"
     complete -c $name -n "not __fish_seen_subcommand_from $all" -a has -d 'Find what provides a command or desktop entry'
     complete -c $name -n "not __fish_seen_subcommand_from $all" -a deps -d 'Show what a package needs'
-    complete -c $name -n "not __fish_seen_subcommand_from $all" -a deps-on -d 'Show the installed packages that need it'
+    complete -c $name -n "not __fish_seen_subcommand_from $all" -a deps-on -d 'Show what depends on a package'
     complete -c $name -n "not __fish_seen_subcommand_from $all" -a path -d "Print an installed package's store path"
     complete -c $name -n "not __fish_seen_subcommand_from $all" -a config -d 'Show or change settings'
     complete -c $name -n "not __fish_seen_subcommand_from $all" -l help -d 'Show help'

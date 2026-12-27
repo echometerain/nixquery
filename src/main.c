@@ -17,7 +17,7 @@ static const Command commands[] = {
   {"info", "PACKAGE", command_info, "Show package details"},
   {"has", "NAME", command_has, "Find what provides a command or desktop entry"},
   {"deps", "PACKAGE", command_deps, "Show what a package needs"},
-  {"deps-on", "PACKAGE", command_deps_on, "Show the installed packages that need it"},
+  {"deps-on", "PACKAGE", command_deps_on, "Show what depends on a package"},
   {"path", "PACKAGE [--output NAME]", command_path, "Print an installed package's store path"},
   {"config", "[--flake FLAKE] [--nixpkgs FLAKE]", command_config, "Show or change settings"},
 };

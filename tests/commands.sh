@@ -630,6 +630,9 @@ ripgrep${t}15.2.0${t}profile${t}"
 run_tty deps-on openssl
 is "deps-on: on a terminal" "$out" "curl      8.17.0   [in profile]
 ripgrep   15.2.0   [in profile]"
+run deps-on openssl_4
+is "deps-on: the name in the store differs from the attribute" "$out" "curl${t}8.17.0${t}profile${t}
+ripgrep${t}15.2.0${t}profile${t}"
 run deps-on curl
 is "deps-on: nothing" "$out$code" 1
 is "deps-on: nothing, message" "$err" 'n$: no installed package needs curl'

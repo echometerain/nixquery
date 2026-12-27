@@ -766,14 +766,27 @@ static void rows_add_others(Rows *rows, const Installed *installed, const StrLis
   }
 }
 
-/* The pname of the installed package, else what the package list says, else the name itself. */
-static char *wanted_pname(const App *app, const Package *package, const char *name) {
-  if (package) return str_copy(package->pname);
-  PackageList packages = packages_load(&app->config);
-  char *pname = NULL;
-  for (size_t i = 0; !pname && i < packages.count; i++)
-    if (strcmp(packages.items[i].attr, name) == 0) pname = str_copy(packages.items[i].pname);
-  packages_free(&packages);
+/* Nix's name for a package, split as in a store path: "python3.14-requests", not "requests". */
+static StoreName parse_full_name(const char *full_name) {
+  char *store_path = str_format("%032d-%s", 0, full_name);
+  StoreName name = store_name_parse(store_path);
+  free(store_path);
+  return name;
+}
+
+/* The pname in the store of a package that info.nix was asked about, else the name itself. */
+static char *finish_pname(const Running *info, const char *name) {
+  char *problem = NULL, *pname = NULL;
+  char *rows = run_nix_file_finish(info, NULL, &problem), *rest = rows;
+  for (char *row; !pname && (row = str_next(&rest, '\n'));) {
+    const char *field = str_next(&row, '\t');
+    if (!row || strcmp(field, "fullname") != 0) continue;
+    StoreName parsed = parse_full_name(row);
+    pname = str_copy(parsed.pname);
+    store_name_free(&parsed);
+  }
+  free(rows);
+  free(problem);
   return pname ? pname : str_copy(name);
 }
 
@@ -1049,10 +1062,7 @@ int command_info(const App *app, int argc, char **argv) {
   Mark mark = package ? package->mark : MARK_UNKNOWN;
   Rows users = {0};
   StrList versions = {0};
-  /* The names as in a store path, which can differ from Nix's: "python3.14-requests", not "requests". */
-  char *store_path = str_format("%032d-%s", 0, full_name);
-  StoreName described = store_name_parse(store_path);
-  free(store_path);
+  StoreName described = parse_full_name(full_name);
   const char *pname = package ? package->pname : described.pname;
   if (!find_users(&installed, &requisites, pname, package ? package->version : described.version, &users, &versions))
     code = ERROR;
@@ -1117,10 +1127,11 @@ int command_deps_on(const App *app, int argc, char **argv) {
   if (!name) return ERROR;
   Installed installed = load_matched(app);
   const Package *package = installed_find(&installed, name, NULL);
-  char *pname = wanted_pname(app, package, name);
   Rows rows = {0};
   StrList versions = {0};
   Running requisites = start_requisites(&installed);
+  Running info = package ? (Running){0} : start_info(app, name, false); /* meanwhile */
+  char *pname = package ? str_copy(package->pname) : finish_pname(&info, name);
   bool succeeded = find_users(&installed, &requisites, pname, package ? package->version : NULL, &rows, &versions) &&
                    !installed.failed;
 
