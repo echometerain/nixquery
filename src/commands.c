@@ -344,6 +344,8 @@ int command_list(const App *app, int argc, char **argv) {
 
 /* ---- path ---- */
 
+static const Package *find_by_full_name(const App *app, const Installed *installed, const char *name);
+
 static bool has_file(const char *folder, const char *file) {
   char *path = str_format("%s/%s", folder, file);
   bool found = access(path, F_OK) == 0;
@@ -380,6 +382,7 @@ int command_path(const App *app, int argc, char **argv) {
   Installed installed = load_matched(app);
   StrList others = {0};
   const Package *package = installed_find(&installed, name, &others);
+  if (!package && !installed.failed) package = find_by_full_name(app, &installed, name);
   const char *path = package ? choose_output(package, output) : NULL;
   if (path) {
     puts(path);
@@ -774,20 +777,28 @@ static StoreName parse_full_name(const char *full_name) {
   return name;
 }
 
-/* The pname in the store of a package that info.nix was asked about, else the name itself. */
-static char *finish_pname(const Running *info, const char *name) {
-  char *problem = NULL, *pname = NULL;
+/* The full name of a package that info.nix was asked about, or NULL. Prints nothing. */
+static char *finish_full_name(const Running *info) {
+  char *problem = NULL, *full_name = NULL;
   char *rows = run_nix_file_finish(info, NULL, &problem), *rest = rows;
-  for (char *row; !pname && (row = str_next(&rest, '\n'));) {
+  for (char *row; !full_name && (row = str_next(&rest, '\n'));) {
     const char *field = str_next(&row, '\t');
-    if (!row || strcmp(field, "fullname") != 0) continue;
-    StoreName parsed = parse_full_name(row);
-    pname = str_copy(parsed.pname);
-    store_name_free(&parsed);
+    if (row && strcmp(field, "fullname") == 0) full_name = str_copy(row);
   }
   free(rows);
   free(problem);
-  return pname ? pname : str_copy(name);
+  return full_name;
+}
+
+/* The pname in the store of a package that info.nix was asked about, else the name itself. */
+static char *finish_pname(const Running *info, const char *name) {
+  char *full_name = finish_full_name(info);
+  if (!full_name) return str_copy(name);
+  StoreName parsed = parse_full_name(full_name);
+  char *pname = str_copy(parsed.pname);
+  store_name_free(&parsed);
+  free(full_name);
+  return pname;
 }
 
 /* Asks for everything the profiles need, for find_users. */
@@ -1000,6 +1011,17 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
   return succeeded;
 }
 
+/* The installed package with this attribute, if it has another name in the store: that of
+ * python3Packages.requests is "python3.14-requests". */
+static const Package *find_by_full_name(const App *app, const Installed *installed, const char *name) {
+  Running info = start_info(app, name, false);
+  char *full_name = finish_full_name(&info);
+  int code = FOUND;
+  const Package *package = full_name ? find_exact(app, installed, name, full_name, &code) : NULL;
+  free(full_name);
+  return package;
+}
+
 /* Adds the versions that are in the store only because other packages need them. */
 static void add_other_versions(Table *table, const App *app, const Installed *installed, const char *pname,
                                StrList *versions) {
@@ -1082,11 +1104,19 @@ int command_info(const App *app, int argc, char **argv) {
   return code;
 }
 
-/* Asks the binary cache what a package that is not installed needs. */
-static int query_remote(const App *app, const char *name, StrList *paths, StrList *needed) {
+/* What a package that is not installed under this name needs. Asks the binary cache, unless it
+ * is installed under another name. */
+static int query_other(const App *app, const Installed *installed, const char *name, StrList *paths, StrList *needed) {
   int code = FOUND;
   *paths = query_paths(app, name, &code);
   if (code != FOUND) return code;
+  for (size_t i = 0; i < paths->count; i++) {
+    const Package *package = installed_owner(installed, paths->items[i]);
+    if (!package) continue;
+    list_free(paths);
+    for (size_t j = 0; j < package->paths.count; j++) list_add(paths, package->paths.items[j]);
+    return store_query("--references", paths, needed) ? FOUND : ERROR;
+  }
   if (paths->count) return cache_query("--references", paths, needed) ? FOUND : ERROR;
   ui_error("%s has no store path on this system", name);
   return ERROR;
@@ -1104,7 +1134,7 @@ int command_deps(const App *app, int argc, char **argv) {
 
   if (installed.failed) code = ERROR;
   else if (package) code = store_query("--references", &paths, &needed) ? FOUND : ERROR;
-  else code = query_remote(app, name, &paths, &needed);
+  else code = query_other(app, &installed, name, &paths, &needed);
 
   if (code == FOUND) {
     StoreName own = store_name_parse(paths.items[0]);

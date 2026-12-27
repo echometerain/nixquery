@@ -119,6 +119,9 @@ several installed packages match, the first difference in this list decides:
 The path goes to stdout; a note on stderr names the others. `deps` and `deps-on` choose in the same
 way, without a note.
 
+If nothing matches, `n$` asks Nix, because the store can have another name: `python3.14-requests`
+for `python3Packages.requests`. This can take up to a second, and finds only the version in nixpkgs.
+
 Of a package with several outputs, `path` prints the one that contains `bin`, else the main one.
 `--output NAME` selects another.
 

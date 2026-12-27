@@ -225,6 +225,10 @@ has_text "path: names the other" "$err" "${hash}13-firefox-162.0.1"
 is "path: exit code" "$code" 0
 run path gnome-calculator
 is "path by pname" "$out" "$NIX_STORE_DIR/${hash}18-gnome-calculator-49.1"
+run path rg-alias
+is "path: the name in the store differs from the attribute" "$out$err" "$NIX_STORE_DIR/${hash}12-ripgrep-15.2.0"
+run path openssl_4
+is "path: Nix knows it, but it is not installed" "$out$err$code" 'n$: "openssl_4" is not installed1'
 run path Ripgrep
 is "path is exact" "$out$code" 1
 run path
@@ -603,6 +607,11 @@ export STUB_LOG=$base/log
 run deps ripgrep
 is "deps: itself is left out" "$out" "openssl${t}3.5.1${t}${t}"
 is "deps: installed, so no download" "$(grep -c -- '--store' "$STUB_LOG")" 0
+rm "$STUB_LOG"
+export STUB_LOG=$base/log
+: > "$STUB_LOG"
+run deps rg-alias
+is "deps: installed under another name" "$out$(grep -c -- '--store' "$STUB_LOG")" "openssl${t}3.5.1${t}${t}0"
 rm "$STUB_LOG"
 run deps hello
 is "deps: not installed" "$out" "glibc${t}2.42${t}${t}"

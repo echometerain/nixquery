@@ -211,7 +211,9 @@ Prints the store path of an installed package, for use in scripts:
 $ "$(n$ path firefox)/bin/firefox"
 ```
 
-- PACKAGE must match exactly: an attribute name, or the name shown by `n$ list`.
+- PACKAGE must match exactly: an attribute name, or the name shown by `n$ list`. If neither is
+  installed, Nix is asked for the package's name in the store, which can differ
+  (`python3Packages.requests` is `python3.14-requests`).
   There is no typo matching and there are no suggestions.
 - Only the path is written to stdout. If the package is not installed, nothing is
   written there, an error goes to stderr, and the exit code is 1.
