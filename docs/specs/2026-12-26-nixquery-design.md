@@ -456,7 +456,7 @@ The package, attribute and repository are called `nixquery`; the command is
 `n$`. Nix does not allow `$` in a store path name, but it is fine as a file name.
 A test package confirmed that `nix build`, `nix run` and `nix shell` all work
 with `meta.mainProgram = "n$"`, and that `n$` needs no quoting in bash, zsh or
-sh. The attribute `nixquery` is currently unused in nixpkgs.
+sh. In fish it does, so the package also installs the symlink `nqr`. The attribute `nixquery` is currently unused in nixpkgs.
 
 One `package.nix` serves both the flake and nixpkgs. It:
 

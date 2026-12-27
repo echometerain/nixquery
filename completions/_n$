@@ -1,4 +1,4 @@
-#compdef n$
+#compdef n$ nqr
 
 _nixquery_installed() {
   local -a names

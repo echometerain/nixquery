@@ -27,4 +27,4 @@ _nixquery() {
   mapfile -t COMPREPLY < <(compgen -W "$words" -- "$current")
 }
 
-complete -F _nixquery 'n$'
+complete -F _nixquery 'n$' nqr

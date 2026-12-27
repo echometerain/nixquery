@@ -1,12 +1,33 @@
 # nixquery
 
-`n$` answers the questions `apt list`, `apt search` and `apt-cache` answer, for Nix.
+**Ask Nix anything. Change nothing.**
 
-It is read-only: it never installs, removes or builds packages, and never changes a
-profile or configuration. It works on NixOS, on other Linux distributions with Nix
-(including WSL), and on macOS (Apple silicon), with or without nix-darwin.
+`n$` tells you what you have, what you could have, and what needs what: `apt list`,
+`apt search` and `apt show`, for Nix. It is read-only, so it never installs, removes or
+builds packages.
+
+| Command | What it answers |
+|---|---|
+| `n$ list [PATTERN]` | What is installed? |
+| `n$ list --manual` | What did I choose myself? |
+| `n$ list --deps` | What is installed, including dependencies? |
+| `n$ search WORD...` | What packages are there? |
+| `n$ search --update` | The same, with a fresh package list; needed with a custom nixpkgs or outside NixOS |
+| `n$ info PACKAGE` | What is this package? |
+| `n$ has NAME` | Which installed package gives me this command or desktop entry? |
+| `n$ deps PACKAGE` | What does it need? |
+| `n$ used-by PACKAGE` | What needs it? |
+| `n$ path PACKAGE` | Where is it in the store? |
+| `n$ config` | Which configuration and nixpkgs are used? |
+| `n$` | Which commands are there? |
+
+**Using fish?** `$` is special there, so type `nqr` instead of `n$`. It is the same program,
+and works in every shell.
 
 ## Install
+
+Works on NixOS, other Linux distributions with Nix (including WSL), and macOS on Apple
+silicon.
 
 Try it without installing:
 
@@ -20,63 +41,62 @@ Add it to your profile:
 nix profile install github:echometerain/nixquery
 ```
 
-Or add it to a flake configuration:
+Or use the module for NixOS or Home Manager. It also updates the list of installed packages
+after every rebuild, so that `n$ list` is always instant. Add the input to your flake:
 
 ```nix
-{
-  inputs.nixquery.url = "github:echometerain/nixquery";
+inputs.nixquery.url = "github:echometerain/nixquery";
+```
 
-  # then, in a NixOS or nix-darwin module that receives `inputs` and `pkgs`:
-  environment.systemPackages = [
-    inputs.nixquery.packages.${pkgs.stdenv.hostPlatform.system}.default
-  ];
+Then, in a module that receives `inputs`:
+
+```nix
+{ inputs, ... }:
+{
+  imports = [ inputs.nixquery.nixosModules.default ]; # or homeModules.default
+  programs.nixquery.enable = true;
 }
 ```
 
-The flake also has `overlays.default`, which adds `pkgs.nixquery`, and two modules. These
-install `n$` and update its list of installed packages after every rebuild, so that
-`n$ list` never has to:
+There is also `overlays.default`, which adds `pkgs.nixquery`.
 
-```nix
-# NixOS
-imports = [ inputs.nixquery.nixosModules.default ];
-programs.nixquery.enable = true;
+## Use cases
 
-# Home Manager, on Linux or macOS
-imports = [ inputs.nixquery.homeModules.default ];
-programs.nixquery.enable = true;
-```
-
-Without a module, `n$ list` notices changes itself, also those made by `nix-env` and
-`nix profile`. It then takes a few seconds, once per rebuild.
-
-## Use
-
-`n$` alone shows a short description of every command.
-
-Search all available packages:
+**Find a package**, even if you misspell it:
 
 ```console
-$ n$ search ripgrep --limit 1
-ripgrep   15.2.0   [installed]
-  Utility that combines the usability of The Silver Searcher with the raw spe…
+$ n$ search json viewer --limit 2
+fblog   4.17.0
+  Small command-line JSON log viewer
+fx      40.0.2
+  Terminal JSON viewer
+2 more; use --all or --limit N
+
+$ n$ search firefx
+No match for "firefx". Similar names:
+firefox   162.0.1   [installed]
+  Web browser built from Firefox source tree
 ```
 
-On NixOS the first search downloads the package list published for your system's nixpkgs
-(10 MB), and later ones work offline until that nixpkgs changes. With another nixpkgs, or on
-other systems, run `n$ search --update` to read the list from Nix; every search then says how
-old it is.
+**Search inside a set**, such as `emacsPackages`:
 
-List what is installed, or only what you chose yourself:
+```console
+$ n$ search emacsPackages.magit --limit 3
+emacsPackages.magit                 20261024.1444
+emacsPackages.magit-annex           20260315.126
+emacsPackages.magit-browse-commit   20260412.1414
+40 more; use --all or --limit N
+```
+
+**See what is installed.** Packages you did not choose yourself are marked `automatic`:
 
 ```console
 $ n$ list 'c*'
 cowsay   3.8.4
 cups     2.4.20   automatic
-$ n$ list --manual
 ```
 
-Find which installed package provides a command or a desktop entry:
+**Find out where a command comes from**, and which copies it hides:
 
 ```console
 $ n$ has uptime
@@ -84,33 +104,56 @@ coreutils-full   9.12    bin/uptime
 procps           4.0.7   bin/uptime   hidden
 ```
 
-Show a package's details, what it needs, and what needs it:
+**Look before you install:**
 
 ```console
 $ n$ info ripgrep
-$ n$ deps ripgrep
-$ n$ used-by openssl
+name          ripgrep
+version       15.2.0
+description   Utility that combines the usability of The Silver Searcher with the raw speed of grep
+homepage      https://github.com/BurntSushi/ripgrep
+licence       Unlicense OR MIT
+command       rg
+from          nixpkgs
+installed     yes, by hand
 ```
 
-Use an installed package's store path in a script:
-
-```sh
-"$(n$ path firefox)/bin/firefox"
-```
-
-Show or change where the system configuration and nixpkgs are:
+**Find out why something is on your system:**
 
 ```console
-$ n$ config
-flake     /etc/nixos   (default)
-nixpkgs   nixpkgs      (default)
-$ n$ config --flake ~/dotfiles
+$ n$ used-by jq
+dunst           1.13.2
+home-manager    0-unstable-2026-08-06
+hyprshot        1.3.0
+nixos-install
+nixos-option    26.11
+xdg-utils       1.2.1
 ```
 
-In fish, write `'n$'` with quotes; bash, zsh and sh need none.
+**Use a package's path in a script:**
 
-When piped, results are tab-separated and nothing is cut. `man 'n$'` describes
-everything, including the fields and the exit codes.
+```console
+$ n$ path firefox
+/nix/store/3sr8hf058yb8x7z9dkq1kpd6dnl3v34v-firefox-162.0.1
+
+$ "$(n$ path firefox)/bin/firefox" --version
+Mozilla Firefox 162.0.1
+```
+
+**Feed another program.** When piped, results are separated by tabs and never cut:
+
+```console
+$ n$ list --manual | cut -f 1 > my-packages.txt
+```
+
+**Use a configuration that is not in `/etc/nixos`:**
+
+```console
+$ n$ config --flake ~/dotfiles
+flake   /home/me/dotfiles
+```
+
+`man 'n$'` describes every option, field and exit code.
 
 ## Develop
 

@@ -59,6 +59,13 @@ test('commands', files('tests/commands.sh'),
 
 install_man('man/n$.1')
 datadir = get_option('datadir')
+
+# "nqr" is the same command, for fish, where $ needs quotes.
+install_symlink('nqr', pointing_to: 'n$', install_dir: get_option('bindir'))
+install_symlink('nqr.1', pointing_to: 'n$.1', install_dir: get_option('mandir') / 'man1')
+install_symlink('nqr', pointing_to: 'n$', install_dir: datadir / 'bash-completion' / 'completions')
+install_symlink('nqr.fish', pointing_to: 'n$.fish', install_dir: datadir / 'fish' / 'vendor_completions.d')
+
 install_data('completions/n$.bash', rename: 'n$', install_dir: datadir / 'bash-completion' / 'completions')
 install_data('completions/_n$', install_dir: datadir / 'zsh' / 'site-functions')
 install_data('completions/n$.fish', install_dir: datadir / 'fish' / 'vendor_completions.d')

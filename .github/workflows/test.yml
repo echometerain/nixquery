@@ -25,3 +25,4 @@ jobs:
           'n$' search --update ripgrep
           'n$' has 'n$'
           'n$' path nixquery
+          nqr --version

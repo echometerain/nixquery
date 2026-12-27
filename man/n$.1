@@ -1,7 +1,7 @@
 '\" t
 .TH N$ 1 2026-12-26 "nixquery 0.1.0" "User Commands"
 .SH NAME
-n$ \- list, search and explain Nix packages
+n$, nqr \- list, search and explain Nix packages
 .SH SYNOPSIS
 .B n$
 .I COMMAND
@@ -204,10 +204,10 @@ These three can be deleted; they are made again when needed.
 .I ~/.config/nixquery/config
 The settings.
 .SH NOTES
-In
-.BR fish ,
-write the command with quotes:
-.BR \(aqn$\(aq .
+.B nqr
+is the same command, for shells such as fish where
+.B $
+needs quotes.
 .PP
 Programs enabled with an option, such as
 .BR "programs.git.enable = true" ,

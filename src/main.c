@@ -30,9 +30,10 @@ static void print_help(FILE *file) {
     const Command *command = &commands[i];
     char usage[80];
     snprintf(usage, sizeof usage, "n$ %s %s", command->name, command->arguments);
-    fprintf(file, "  %-45s %s\n", usage, command->help);
+    fprintf(file, "  %-50s %s\n", usage, command->help);
   }
-  fputs("\nOther options: --help, --version. More: man 'n$'\n", file);
+  fputs("\nOther options: --help, --version. More: man 'n$'\n"
+        "In fish, type nqr instead of n$.\n", file);
 }
 
 static const Command *find_command(const char *name) {
