@@ -28,6 +28,7 @@ lib = static_library('nixquery',
   'src/index.c',
   'src/profiles.c',
   'src/update.c',
+  'src/commands.c',
   dependencies: deps)
 
 n = executable('n$', 'src/main.c', link_with: lib, dependencies: deps, install: true)
@@ -40,3 +41,8 @@ endforeach
 
 install_data('nix/common.nix', 'nix/set.nix', 'nix/paths.nix', 'nix/system.nix', 'nix/info.nix',
   install_dir: nix_dir)
+
+test('commands', files('tests/commands.sh'),
+  args: [n, executable('set_key', 'tests/set_key.c', include_directories: 'src', link_with: lib, dependencies: deps)],
+  env: {'TEST_DIR': meson.current_source_dir() / 'tests'},
+  timeout: 120)

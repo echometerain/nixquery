@@ -73,6 +73,18 @@ bool list_has(const StrList *list, const char *item) {
   return false;
 }
 
+static int compare_items(const void *a, const void *b) {
+  return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+void list_sort(StrList *list) {
+  if (list->count) qsort(list->items, list->count, sizeof *list->items, compare_items);
+}
+
+bool list_has_sorted(const StrList *list, const char *item) {
+  return list->count && bsearch(&item, list->items, list->count, sizeof *list->items, compare_items);
+}
+
 void list_free(StrList *list) {
   for (size_t i = 0; i < list->count; i++) free(list->items[i]);
   free(list->items);

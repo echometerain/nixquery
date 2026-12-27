@@ -12,6 +12,7 @@ typedef struct {
 Ui ui_start(void);
 void ui_error(const char *format, ...); /* "n$: ..." on stderr */
 void ui_warn(const char *format, ...);  /* "n$: warning: ..." on stderr */
+void ui_note(const char *format, ...);  /* as given, on stderr */
 void ui_hint(const Ui *ui, const char *format, ...); /* stderr, only on a terminal */
 
 /* Aligned columns on a terminal; tab-separated fields when piped. */

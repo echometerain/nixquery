@@ -22,6 +22,8 @@ bool str_starts(const char *text, const char *prefix);  /* ignores ASCII case */
 
 void list_add(StrList *list, const char *item);  /* copies item */
 bool list_has(const StrList *list, const char *item);
+void list_sort(StrList *list);
+bool list_has_sorted(const StrList *list, const char *item); /* fast, for a sorted list */
 void list_free(StrList *list);
 
 #endif

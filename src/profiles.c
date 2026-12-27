@@ -66,10 +66,6 @@ bool store_query(const char *option, const StrList *paths, StrList *result) {
   return succeeded;
 }
 
-static int compare_text(const void *a, const void *b) {
-  return strcmp(*(char *const *)a, *(char *const *)b);
-}
-
 static bool db_has(Db *db, const char *kind, const char *name) {
   char *key = str_format("%s:%s", kind, name);
   char *value = db ? db_get(db, key) : NULL;
@@ -136,20 +132,27 @@ static bool ends_with(const char *text, const char *end) {
   return length >= end_length && strcmp(text + length - end_length, end) == 0;
 }
 
-/* Entries that Nix generates for the profile itself. */
+static bool is_home_manager(const char *path) {
+  return ends_with(path, "-home-manager-path");
+}
+
 static bool is_generated(const char *path) {
   return ends_with(path, "-env-manifest.nix") || ends_with(path, "-user-environment") ||
          ends_with(path, "-manifest.json");
 }
 
+bool is_part_of_profile(const Installed *installed, const char *path) {
+  return is_generated(path) || is_home_manager(path) || list_has(&installed->profiles, path);
+}
+
 static bool add_references(Installed *installed, size_t first, Db *db, Origin origin, const char *profile) {
   StrList references = {0};
   bool succeeded = store_query("--references", &(StrList){(char *[]){(char *)profile}, 1}, &references);
-  if (references.count) qsort(references.items, references.count, sizeof *references.items, compare_text);
+  list_sort(&references);
   for (size_t i = 0; succeeded && i < references.count; i++) {
     const char *path = references.items[i];
     if (strcmp(path, profile) == 0 || is_generated(path)) continue;
-    if (ends_with(path, "-home-manager-path"))
+    if (is_home_manager(path))
       succeeded = add_references(installed, first, db, FROM_HOME_MANAGER, path);
     else
       add_path(installed, first, db, origin, path);

@@ -39,6 +39,9 @@ const Package *installed_find(const Installed *installed, const char *name, StrL
 /* The package that has this store path, or NULL. */
 const Package *installed_owner(const Installed *installed, const char *store_path);
 
+/* Whether a store path is a profile, or something Nix generated for one, and not a package. */
+bool is_part_of_profile(const Installed *installed, const char *path);
+
 /* nix-store -q OPTION PATHS. Prints an error and returns false on failure. */
 bool store_query(const char *option, const StrList *paths, StrList *result);
 

@@ -58,6 +58,13 @@ void ui_warn(const char *format, ...) {
   va_end(args);
 }
 
+void ui_note(const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  print_message("", format, args);
+  va_end(args);
+}
+
 void ui_hint(const Ui *ui, const char *format, ...) {
   if (!ui->terminal) return;
   va_list args;

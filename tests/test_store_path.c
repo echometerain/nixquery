@@ -35,7 +35,12 @@ static void test_strings(void) {
   list_add(&list, "one");
   list_add(&list, "two");
   CHECK(list.count == 2 && list_has(&list, "two") && !list_has(&list, "three"));
+  list_add(&list, "a");
+  list_sort(&list);
+  CHECK_STR(list.items[0], "a");
+  CHECK(list_has_sorted(&list, "two") && !list_has_sorted(&list, "three"));
   list_free(&list);
+  CHECK(!list_has_sorted(&list, "two"));
   CHECK(list.count == 0);
 }
 
