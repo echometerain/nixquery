@@ -472,34 +472,9 @@ One `package.nix` serves both the flake and nixpkgs. It:
 - `packages.default`, calling `package.nix`;
 - `devShells.default`, with the compiler, Meson, clang-tools and valgrind;
 - `checks`, running the build and tests;
-- `overlays.default`, adding `nixquery`;
-- `nixosModules.default`, `homeModules.default` and `darwinModules.default`,
-  described below.
+- `overlays.default`, adding `nixquery`.
 
 Usage: `nix run github:OWNER/nixquery -- search ripgrep`.
-
-### Updating after a rebuild
-
-A Nix package cannot run anything when it is installed, so this needs a module. The
-flake provides three, each with `programs.nixquery.enable` (installs the package)
-and `programs.nixquery.autoUpdate` (on by default):
-
-| Module | Hook |
-|---|---|
-| `nixosModules.default` | `system.userActivationScripts`, which NixOS runs for each logged-in user at every switch, and at login |
-| `homeModules.default` | `home.activation`, after `linkGeneration` (Linux and macOS) |
-| `darwinModules.default` | none: installs the package only; use the Home Manager module for the hook |
-
-The NixOS and Home Manager hooks on Linux only start a systemd user service,
-`nixquery-update.service`, without waiting for it, so a rebuild takes no longer and
-cannot fail because of it. The service runs `n$ --if-needed` at low CPU and disk
-priority as the user, never as root. On macOS the Home Manager hook starts the
-command in the background. `--if-needed` exits at once if the index is up to date,
-which makes the run at login cheap. Until the new index is ready, commands use the
-old one.
-
-For use without the flake, the NixOS module would be proposed to nixpkgs along with
-the package.
 
 ### nixpkgs
 
@@ -544,5 +519,4 @@ owner's steps.
 - `"$(n$ path firefox)/bin/firefox"` starts the installed Firefox.
 - `n$ has rg` and `n$ has firefox` give the right packages, and `n$ has` fails
   clearly for a command that is not installed.
-- After a rebuild with the module enabled, the index updates by itself.
 - `nix flake check` passes on every platform in the table above.
