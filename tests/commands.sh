@@ -497,6 +497,15 @@ run search cowsay
 run_list
 
 section "info"
+export STUB_LOG=$base/log
+: > "$STUB_LOG"
+run info ripgrep
+is "info: no store path is worked out" "$(grep -c -- '--argstr paths' "$STUB_LOG")" 0
+: > "$STUB_LOG"
+run info rg-alias
+has_text "info: installed under another attribute" "$out" "installed${t}yes, manual"
+is "info: then the store path is needed" "$(grep -c -- '--argstr paths' "$STUB_LOG")" 1
+unset STUB_LOG
 run info ripgrep
 is "info" "$out" "name${t}ripgrep
 version${t}15.2.0
@@ -568,6 +577,7 @@ is "deps: installed, so no download" "$(grep -c -- '--store' "$STUB_LOG")" 0
 rm "$STUB_LOG"
 run deps hello
 is "deps: not installed" "$out" "glibc${t}2.42${t}dependency${t}"
+is "deps: not installed, so its store path is needed" "$(grep -c -- '--argstr paths' "$STUB_LOG")" 1
 is "deps: asks the cache" "$(grep -c -- '--store https://cache.nixos.org' "$STUB_LOG")" 1
 unset STUB_LOG
 run deps curl

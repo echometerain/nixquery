@@ -1,6 +1,8 @@
 # Details of one package, as "<field> <value>" rows. Prints nothing if it does not exist.
+# With "paths", also its store paths, which can take a second more: Nix has to work out how to
+# build it. "fullname" is its name with the version.
 # attr is "<attribute>" from nixpkgs, or "<input>#<name>" from the configuration flake.
-{ nixpkgs, flake, attr }:
+{ nixpkgs, flake, attr, paths ? "" }:
 let
   c = import ./common.nix;
   system = builtins.currentSystem;
@@ -16,6 +18,7 @@ let
     else if builtins.isAttrs l then l.spdxId or l.shortName or l.fullName or "unknown" else toString l;
   field = label: value: let v = c.try "" value; in if v == "" then "" else c.row [ label v ];
 in if !c.isPackage p then "" else
-  field "version" (p.version or "") + field "description" (meta.description or "")
+  field "fullname" (p.name or "") + field "version" (p.version or "") + field "description" (meta.description or "")
   + field "homepage" (first (meta.homepage or "")) + field "licence" (licence (meta.license or ""))
-  + field "command" (meta.mainProgram or "") + builtins.concatStringsSep "" (map (o: c.row [ "path" o ]) (c.outputPaths p))
+  + field "command" (meta.mainProgram or "")
+  + (if paths == "" then "" else builtins.concatStringsSep "" (map (o: c.row [ "path" o ]) (c.outputPaths p)))

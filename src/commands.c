@@ -50,12 +50,16 @@ static Installed load_installed(const App *app) {
   return installed;
 }
 
+static void find_attributes(const App *app, Installed *installed) {
+  PackageList packages = packages_load(&app->config);
+  packages_match(&packages, installed);
+  packages_free(&packages);
+}
+
 /* The installed packages with their attributes, for commands that accept those. */
 static Installed load_matched(const App *app) {
-  PackageList packages = packages_load(&app->config);
   Installed installed = load_installed(app);
-  packages_match(&packages, &installed);
-  packages_free(&packages);
+  find_attributes(app, &installed);
   return installed;
 }
 
@@ -720,12 +724,16 @@ static void print_unknown(const char *name, const PackageList *packages) {
   free(names);
 }
 
-/* Asks Nix about a package. Returns the rows of info.nix, or NULL with *code set
- * after printing why not. */
-static char *query_info(const App *app, const char *name, int *code) {
-  NixArg args[] = {{"nixpkgs", app->config.nixpkgs}, {"flake", app->config.flake}, {"attr", name}};
+/* Asks Nix about a package. Its store paths take most of the time: up to a second for a large one. */
+static Running start_info(const App *app, const char *name, bool with_paths) {
+  NixArg args[] = {{"nixpkgs", app->config.nixpkgs}, {"flake", app->config.flake}, {"attr", name}, {"paths", "yes"}};
+  return run_nix_file_start("info.nix", args, with_paths ? 4 : 3);
+}
+
+/* Returns the rows of info.nix, or NULL with *code set after printing why not. */
+static char *finish_info(const App *app, const char *name, const Running *running, int *code) {
   char *problem = NULL;
-  char *rows = run_nix_file("info.nix", args, 3, &problem);
+  char *rows = run_nix_file_finish(running, NULL, &problem);
   if (rows && *rows) return rows;
   if (rows) {
     PackageList packages = packages_load(&app->config);
@@ -766,11 +774,18 @@ static char *wanted_pname(const App *app, const Package *package, const char *na
   return pname ? pname : str_copy(name);
 }
 
+/* Asks for everything the profiles need, for find_users. */
+static Running start_requisites(const Installed *installed) {
+  return installed->failed ? (Running){0} : store_query_start("--requisites", &installed->profiles);
+}
+
 /* Adds the packages in the active profiles, and their dependencies, that need this one.
- * version may be NULL: any. *is_there tells whether it is there at all. */
-static bool find_users(const Installed *installed, const char *pname, const char *version, Rows *rows, bool *is_there) {
+ * requisites: from start_requisites. version may be NULL: any.
+ * *is_there tells whether it is there at all. */
+static bool find_users(const Installed *installed, const Running *requisites, const char *pname, const char *version,
+                       Rows *rows, bool *is_there) {
   StrList closure = {0}, targets = {0}, referrers = {0}, users = {0};
-  bool succeeded = store_query("--requisites", &installed->profiles, &closure);
+  bool succeeded = store_query_finish(requisites, &closure);
   list_sort(&closure);
   /* Every output counts, also those that are only a dependency. */
   for (size_t i = 0; i < closure.count; i++) {
@@ -811,14 +826,38 @@ static StrList files_in(const Package *package, const char *folder, const char *
   return files;
 }
 
-/* The installed package with one of these store paths, else the one with this name. */
-static const Package *find_exact(const Installed *installed, const StrList *paths, const char *name) {
-  for (size_t i = 0; i < paths->count; i++) {
-    const Package *package = installed_owner(installed, paths->items[i]);
-    if (package) return package;
+/* The store paths of a package, from info.nix. */
+static StrList query_paths(const App *app, const char *name, int *code) {
+  StrList paths = {0};
+  Running running = start_info(app, name, true);
+  char *rows = finish_info(app, name, &running, code), *rest = rows;
+  for (char *row; (row = str_next(&rest, '\n'));) {
+    const char *field = str_next(&row, '\t');
+    if (row && strcmp(field, "path") == 0) list_add(&paths, row);
   }
+  free(rows);
+  return paths;
+}
+
+/* The installed package with this attribute. full_name is its name and version in Nix. */
+static const Package *find_exact(const App *app, const Installed *installed, const char *name, const char *full_name,
+                                 int *code) {
   const Package *package = installed_find(installed, name, NULL);
-  return package && strcmp(package->attribute ? package->attribute : package->pname, name) == 0 ? package : NULL;
+  if (package && strcmp(package->attribute ? package->attribute : package->pname, name) == 0) return package;
+  /* It may be installed under another attribute, such as util-linux for utillinux. */
+  bool possible = false;
+  for (size_t i = 0; !possible && i < installed->count; i++) {
+    const Package *other = &installed->items[i];
+    char *other_name = str_format("%s%s%s", other->pname, *other->version ? "-" : "", other->version);
+    possible = strcmp(other_name, full_name) == 0;
+    free(other_name);
+  }
+  if (!possible) return NULL;
+  StrList paths = query_paths(app, name, code);
+  package = NULL;
+  for (size_t i = 0; !package && i < paths.count; i++) package = installed_owner(installed, paths.items[i]);
+  list_free(&paths);
+  return package;
 }
 
 static void add_field(Table *table, const char *name, const char *value) {
@@ -947,61 +986,63 @@ int command_info(const App *app, int argc, char **argv) {
   const char *name = only_argument(argc, argv, "package");
   if (!name) return ERROR;
   int code = FOUND;
-  char *rows = query_info(app, name, &code), *rest = rows;
-  if (!rows) return code;
+  Installed installed = load_installed(app);
+  /* These two take the longest, so they run at the same time. */
+  Running info = start_info(app, name, false);
+  Running requisites = start_requisites(&installed);
+  find_attributes(app, &installed);
+  char *rows = finish_info(app, name, &info, &code), *rest = rows;
+  if (!rows) {
+    if (requisites.child) {
+      RunResult unused = run_finish(&requisites, NULL);
+      run_result_free(&unused);
+    }
+    installed_free(&installed);
+    return code;
+  }
 
   Table *table = table_new(2);
-  StrList paths = {0};
-  const char *version = "";
+  const char *version = "", *full_name = "";
   add_field(table, "name", name);
   for (char *row; (row = str_next(&rest, '\n'));) {
     const char *field = str_next(&row, '\t');
     if (!row) continue;
     if (strcmp(field, "version") == 0) version = row;
-    if (strcmp(field, "path") == 0) list_add(&paths, row);
-    else add_field(table, field, row);
+    if (strcmp(field, "fullname") == 0) full_name = row;
+    else if (strcmp(field, "path") != 0) add_field(table, field, row);
   }
   const char *input_end = strchr(name, '#');
   char *from = input_end ? str_format("flake input %.*s", (int)(input_end - name), name) : str_copy("nixpkgs");
   add_field(table, "from", from);
   free(from);
 
-  Installed installed = load_matched(app);
-  const Package *package = find_exact(&installed, &paths, name);
+  const Package *package = find_exact(app, &installed, name, full_name, &code);
   Mark mark = package ? package->mark : MARK_UNKNOWN;
   if (!installed.failed)
     add_field(table, "installed", !package ? "no" : mark == MARK_MANUAL ? "yes, manual"
                                   : mark == MARK_AUTOMATIC ? "yes, automatic" : "yes");
   if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
   if (package && !add_installed_fields(table, app, &installed, package, name)) code = ERROR;
-  if (!installed.failed) {
-    Rows users = {0};
-    bool is_there = false;
-    char *pname = wanted_pname(app, package, name);
-    if (!find_users(&installed, pname, package ? package->version : NULL, &users, &is_there)) code = ERROR;
-    add_row_values(table, app, "dependent", &users, "used-by", name);
-    free(pname);
-  }
+  Rows users = {0};
+  bool is_there = false;
+  char *pname = wanted_pname(app, package, name);
+  if (!find_users(&installed, &requisites, pname, package ? package->version : NULL, &users, &is_there)) code = ERROR;
+  add_row_values(table, app, "dependent", &users, "used-by", name);
+  free(pname);
   table_print(table, &app->ui);
   installed_free(&installed);
-  list_free(&paths);
   free(rows);
   return code;
 }
 
-/* The store paths of a package that is not installed, from info.nix. */
-static bool query_paths(const App *app, const char *name, StrList *paths, int *code) {
-  char *rows = query_info(app, name, code), *rest = rows;
-  for (char *row; rows && (row = str_next(&rest, '\n'));) {
-    const char *field = str_next(&row, '\t');
-    if (row && strcmp(field, "path") == 0) list_add(paths, row);
-  }
-  free(rows);
-  if (rows && paths->count == 0) {
-    ui_error("%s has no store path on this system", name);
-    *code = ERROR;
-  }
-  return paths->count > 0;
+/* Asks the binary cache what a package that is not installed needs. */
+static int query_remote(const App *app, const char *name, StrList *paths, StrList *needed) {
+  int code = FOUND;
+  *paths = query_paths(app, name, &code);
+  if (code != FOUND) return code;
+  if (paths->count) return cache_query("--references", paths, needed) ? FOUND : ERROR;
+  ui_error("%s has no store path on this system", name);
+  return ERROR;
 }
 
 int command_deps(const App *app, int argc, char **argv) {
@@ -1016,7 +1057,7 @@ int command_deps(const App *app, int argc, char **argv) {
 
   if (installed.failed) code = ERROR;
   else if (package) code = store_query("--references", &paths, &needed) ? FOUND : ERROR;
-  else if (query_paths(app, name, &paths, &code)) code = cache_query("--references", &paths, &needed) ? FOUND : ERROR;
+  else code = query_remote(app, name, &paths, &needed);
 
   if (code == FOUND) {
     StoreName own = store_name_parse(paths.items[0]);
@@ -1042,7 +1083,9 @@ int command_used_by(const App *app, int argc, char **argv) {
   char *pname = wanted_pname(app, package, name);
   Rows rows = {0};
   bool is_there = false;
-  bool succeeded = !installed.failed && find_users(&installed, pname, package ? package->version : NULL, &rows, &is_there);
+  Running requisites = start_requisites(&installed);
+  bool succeeded = find_users(&installed, &requisites, pname, package ? package->version : NULL, &rows, &is_there) &&
+                   !installed.failed;
 
   int code = !succeeded ? ERROR : rows.count ? FOUND : NOTHING;
   if (code == NOTHING && (is_there || package)) ui_error("no installed package needs %s", name);

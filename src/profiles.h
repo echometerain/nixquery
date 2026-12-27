@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #include "known.h"
+#include "run.h"
 #include "str.h"
 
 typedef enum { MARK_UNKNOWN, MARK_AUTOMATIC, MARK_MANUAL } Mark;
@@ -51,6 +52,8 @@ bool is_part_of_profile(const Installed *installed, const char *path);
 
 /* nix-store -q OPTION PATHS. Prints an error and returns false on failure. */
 bool store_query(const char *option, const StrList *paths, StrList *result);
+Running store_query_start(const char *option, const StrList *paths); /* the same in two steps */
+bool store_query_finish(const Running *running, StrList *result);
 bool cache_query(const char *option, const StrList *paths, StrList *result); /* asks cache.nixos.org */
 
 #endif

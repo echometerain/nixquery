@@ -66,7 +66,7 @@ static void watch(const Watcher *watcher, Buffer *buffer, size_t *seen) {
   }
 }
 
-static RunResult finish(const Running *running, const Watcher *watcher) {
+RunResult run_finish(const Running *running, const Watcher *watcher) {
   /* Both at once: a program that fills one pipe would otherwise wait forever. */
   Buffer buffers[2] = {{0}, {0}};
   struct pollfd files[2] = {{.fd = running->out, .events = POLLIN}, {.fd = running->error, .events = POLLIN}};
@@ -95,13 +95,17 @@ static RunResult finish(const Running *running, const Watcher *watcher) {
   };
 }
 
+Running run_start(char *const argv[]) {
+  return start(argv, false);
+}
+
 RunResult run(char *const argv[]) {
   return run_watched(argv, NULL);
 }
 
 RunResult run_watched(char *const argv[], const Watcher *watcher) {
-  Running running = start(argv, false);
-  return finish(&running, watcher);
+  Running running = run_start(argv);
+  return run_finish(&running, watcher);
 }
 
 void run_result_free(RunResult *result) {
@@ -142,7 +146,7 @@ Running run_nix_file_start(const char *file, const NixArg *args, size_t count) {
 }
 
 char *run_nix_file_finish(const Running *running, const Watcher *watcher, char **error) {
-  RunResult result = finish(running, watcher);
+  RunResult result = run_finish(running, watcher);
   if (result.status == 0) {
     free(result.error);
     return result.out;

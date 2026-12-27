@@ -22,6 +22,14 @@ RunResult run(char *const argv[]); /* argv ends with NULL */
 RunResult run_watched(char *const argv[], const Watcher *watcher);
 void run_result_free(RunResult *result);
 
+/* The same in two steps, to do something else meanwhile. */
+typedef struct {
+  pid_t child;
+  int out, error; /* pipes to read from */
+} Running;
+Running run_start(char *const argv[]);
+RunResult run_finish(const Running *running, const Watcher *watcher); /* watcher may be NULL */
+
 /* Why a Nix program failed: the text after its last "error:", or that Nix is missing. */
 char *run_nix_error(const RunResult *result);
 
@@ -33,11 +41,6 @@ typedef struct {
  * or NULL with *error set to Nix's own message. */
 char *run_nix_file(const char *file, const NixArg *args, size_t count, char **error);
 
-/* The same in two steps, to do something else meanwhile. */
-typedef struct {
-  pid_t child;
-  int out, error; /* pipes to read from */
-} Running;
 Running run_nix_file_start(const char *file, const NixArg *args, size_t count);
 char *run_nix_file_finish(const Running *running, const Watcher *watcher, char **error); /* watcher may be NULL */
 

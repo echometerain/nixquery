@@ -48,8 +48,8 @@ static void add_lines(StrList *list, char *text) {
     if (*line) list_add(list, line);
 }
 
-static bool query(const char *store, const char *option, const StrList *paths, StrList *result) {
-  if (paths->count == 0) return true;
+static Running query_start(const char *store, const char *option, const StrList *paths) {
+  if (paths->count == 0) return (Running){0}; /* nothing to ask */
   char **argv = mem_resize(NULL, paths->count + 6, sizeof *argv);
   size_t count = 0;
   argv[count++] = "nix-store";
@@ -61,8 +61,14 @@ static bool query(const char *store, const char *option, const StrList *paths, S
   argv[count++] = (char *)option;
   memcpy(argv + count, paths->items, paths->count * sizeof *argv);
   argv[count + paths->count] = NULL;
-  RunResult answer = run(argv);
+  Running running = run_start(argv);
   free(argv);
+  return running;
+}
+
+bool store_query_finish(const Running *running, StrList *result) {
+  if (!running->child) return true;
+  RunResult answer = run_finish(running, NULL);
   bool succeeded = answer.status == 0;
   if (succeeded) {
     add_lines(result, answer.out);
@@ -75,12 +81,18 @@ static bool query(const char *store, const char *option, const StrList *paths, S
   return succeeded;
 }
 
+Running store_query_start(const char *option, const StrList *paths) {
+  return query_start(NULL, option, paths);
+}
+
 bool store_query(const char *option, const StrList *paths, StrList *result) {
-  return query(NULL, option, paths, result);
+  Running running = store_query_start(option, paths);
+  return store_query_finish(&running, result);
 }
 
 bool cache_query(const char *option, const StrList *paths, StrList *result) {
-  return query("https://cache.nixos.org", option, paths, result);
+  Running running = query_start("https://cache.nixos.org", option, paths);
+  return store_query_finish(&running, result);
 }
 
 static Mark find_mark(const Known *known, Origin origin, const char *name, const char *pname) {

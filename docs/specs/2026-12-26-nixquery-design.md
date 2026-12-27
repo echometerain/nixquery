@@ -232,8 +232,12 @@ that.
 
 `info` prints name, version, description, homepage, licence, main command, where
 it comes from (nixpkgs or a flake input), whether it is installed, and manually,
-and the installed version if it differs. It asks Nix directly (about 0.6 s), so
-this data is not stored.
+and the installed version if it differs. It asks Nix directly (about 0.2 s), so
+this data is not stored. Meanwhile it asks what the profiles need, for `dependent`.
+
+An installed package is recognised by its attribute. Its store path is worked out only if an
+installed package has the same name and version but another attribute (`utillinux` for
+`util-linux`), because for a large package that takes over a second.
 
 For an installed package it also prints:
 
