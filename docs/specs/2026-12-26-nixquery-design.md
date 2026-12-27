@@ -235,7 +235,7 @@ that.
 `info` prints name, version, description, homepage, licence, main command, where
 it comes from (nixpkgs or a flake input), whether it is installed, and manually,
 and the installed version if it differs. It asks Nix directly (about 0.2 s), so
-this data is not stored. Meanwhile it asks what the profiles need, for `dependent`.
+this data is not stored. Meanwhile it asks what the profiles need, for `dependents`.
 
 An installed package is recognised by its attribute. Its store path is worked out only if an
 installed package has the same name and version but another attribute (`utillinux` for
@@ -257,12 +257,12 @@ They belong to the version in nixpkgs, and do not count in `with dependencies`.
 
 For a package that is not in a profile but that the profiles need in this version, `installed` is
 `no, non-profile dependency`. `non-profile versions` lists every version that the profiles need
-but that is not in a profile itself. `dependent` covers only the version shown, or the installed
+but that is not in a profile itself. `dependents` covers only the version shown, or the installed
 one; `deps-on` covers all versions of a package that is not installed.
 
-`dependent` is as `deps-on`, and is also shown for a package that is only a dependency. When
+`dependents` is as `deps-on`, and is also shown for a package that is only a dependency. When
 piped, a field with several values has one row for each. On a terminal they are joined, and only
-the first 20 of `depends on` and `dependent` are shown.
+the first 20 of `depends on` and `dependents` are shown.
 
 `deps` lists direct runtime dependencies. For a package that is not
 installed it asks the binary cache, which needs internet.

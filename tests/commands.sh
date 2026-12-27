@@ -559,8 +559,8 @@ from${t}nixpkgs
 installed${t}no, non-profile dependency
 non-profile versions${t}3.0.18
 non-profile versions${t}3.5.1
-dependent${t}curl 8.17.0
-dependent${t}ripgrep 15.2.0"
+dependents${t}curl 8.17.0
+dependents${t}ripgrep 15.2.0"
 run info openssl_4
 is "info: only other versions are there" "$out" "name${t}openssl_4
 version${t}4.0

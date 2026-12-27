@@ -88,7 +88,7 @@ with dependencies    55.7 MiB
 depends on           gcc 16.2.0 (lib), glibc 2.44-79, pcre2 10.49
 build dependencies   auditable-cargo 1.99.1, cargo 1.99.1, pcre2 10.49, pkg-config-wrapper 0.29.2,
                      rustc-wrapper 1.99.1
-dependent            claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
+dependents           claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
 ```
 
 **List what depends on a package:**

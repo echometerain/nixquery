@@ -1097,7 +1097,7 @@ int command_info(const App *app, int argc, char **argv) {
   store_name_free(&described);
   if (package && !add_installed_fields(table, app, &installed, package, name)) code = ERROR;
   add_row_values(table, app, "build dependencies", &build, NULL, name);
-  add_row_values(table, app, "dependent", &users, "deps-on", name);
+  add_row_values(table, app, "dependents", &users, "deps-on", name);
   table_print(table, &app->ui);
   installed_free(&installed);
   free(rows);
