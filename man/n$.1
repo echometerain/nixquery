@@ -1,0 +1,224 @@
+'\" t
+.TH N$ 1 2026-12-26 "nixquery 0.1.0" "User Commands"
+.SH NAME
+n$ \- list, search and explain Nix packages
+.SH SYNOPSIS
+.B n$
+.RB [ \-\-if\-needed ]
+.br
+.B n$
+.I COMMAND
+.RI [ ARGUMENT ...]
+.SH DESCRIPTION
+.B n$
+answers the questions that
+.BR "apt list" ", " "apt search" " and " apt\-cache
+answer, for Nix.
+It is read-only: it never installs, removes, builds or upgrades packages, and never
+changes a profile or configuration.
+It writes only its own index and settings.
+.PP
+Searching uses an index, so run
+.B n$
+once before the first search, and again after upgrading.
+.SH COMMANDS
+.TP
+.BR n$ " [" \-\-if\-needed ]
+Update the index.
+It can be interrupted at any point; the old index stays in use.
+With
+.BR \-\-if\-needed ,
+do nothing if the index matches the current profiles and settings.
+.TP
+.BR "n$ list" " [" \-\-manual "] [" \-\-deps "] [\fIPATTERN\fR]"
+List the installed packages.
+Those not chosen by hand are marked
+.BR automatic .
+.I PATTERN
+is a part of the name, or a glob if it contains
+.BR * " or " ? .
+Case is ignored.
+.RS
+.TP
+.B \-\-manual
+Only packages chosen by hand.
+.TP
+.B \-\-deps
+Also the packages that these need.
+.RE
+.TP
+.BR "n$ search" " [" \-\-all "] [" \-\-limit " \fIN\fR] \fIWORD\fR..."
+Search all available packages.
+Every word must match a package's name or description.
+Packages in a set, such as
+.BR emacsPackages ,
+match by their own name only; write
+.B emacsPackages.ben
+to search in a set, and
+.B emacsPackages.
+to list all of it.
+Packages of a flake input are written
+.IB INPUT # NAME\fR,
+and
+.IB INPUT #
+lists all of them.
+If nothing matches, similar names are shown.
+.RS
+.TP
+.BI \-\-limit " N"
+Show at most
+.I N
+results. The default is 20 on a terminal, and all when piped.
+.TP
+.B \-\-all
+Show all results.
+.RE
+.IP
+A warning is printed if the index was last updated more than 5 days ago.
+.TP
+.BI "n$ info" " PACKAGE"
+Show a package's details, and whether it is installed.
+.TP
+.BI "n$ has" " NAME"
+Find the installed package that provides a command or desktop entry.
+Other installed packages with the same file are marked
+.BR hidden .
+If nothing has exactly this name, desktop entries containing it are shown.
+.TP
+.BI "n$ deps" " PACKAGE"
+Show what a package needs directly when it runs.
+For a package that is not installed, this asks cache.nixos.org.
+.TP
+.BI "n$ used\-by" " PACKAGE"
+Show what needs a package directly, among everything the active profiles contain.
+.TP
+.BR "n$ path" " \fIPACKAGE\fR [" \-\-output " \fINAME\fR]"
+Print the store path of an installed package, for use in scripts:
+.IP
+.EX
+"$(n$ path firefox)/bin/firefox"
+.EE
+.IP
+.I PACKAGE
+must match exactly.
+If several installed packages match, a note on standard error says which was used.
+For a package in several outputs, the one containing
+.B bin
+is printed, unless
+.B \-\-output
+names another.
+.TP
+.BR "n$ config" " [" \-\-flake " \fIFLAKE\fR] [" \-\-nixpkgs " \fIFLAKE\fR]"
+Show the settings, or change them.
+The value
+.B default
+restores the default.
+.RS
+.TP
+.BI \-\-flake " FLAKE"
+The system configuration, used to tell which packages were chosen by hand and to
+find the packages of its flake inputs.
+Default: the first of
+.IR /etc/nixos ", " /etc/nix\-darwin " and " ~/.config/home\-manager
+that contains a flake.
+.TP
+.BI \-\-nixpkgs " FLAKE"
+The nixpkgs to search. Default:
+.BR nixpkgs .
+.RE
+.TP
+.BR "n$ \-\-help" ", " "n$ \-\-version"
+Show help, or the version.
+.SS Names from apt
+These also work:
+.BR "n$ update" " for " n$ ,
+.BR show " for " info ,
+.BR provides " for " has ,
+.BR depends " for " deps ,
+.BR rdepends " for " used\-by ,
+.B list \-\-installed
+for
+.BR list ,
+and
+.B list \-\-manual\-installed
+for
+.BR "list \-\-manual" .
+.SH OUTPUT
+On a terminal, results are aligned, coloured and cut to its width.
+Otherwise each result is one line of fields separated by tabs, with nothing cut.
+New fields are only ever added at the end.
+.TS
+l l.
+list	name, version, \fBmanual\fR / \fBautomatic\fR / \fBdependency\fR / empty
+search	name, version, \fBinstalled\fR / empty, description
+info	field, value
+has	name, version, file, \fBhidden\fR / empty
+deps, used\-by	name, version, \fBdependency\fR / empty
+path	store path
+config	name, value, \fBdefault\fR / empty
+.TE
+.PP
+The third field of
+.B list
+is empty if it is not known whether the package was chosen by hand.
+In
+.BR deps " and " used\-by ,
+.B dependency
+means that the package is not an installed package itself.
+.PP
+Errors, warnings, hints and progress go to standard error. Hints are left out when
+piped.
+.SH EXIT STATUS
+.TP
+.B 0
+Found, or done.
+.TP
+.B 1
+Nothing found.
+.TP
+.B 2
+Error.
+.SH ENVIRONMENT
+.TP
+.B NO_COLOR
+If set, no colour is used.
+.TP
+.B COLUMNS
+The width to use instead of the terminal's.
+.TP
+.BR XDG_CACHE_HOME ", " XDG_CONFIG_HOME
+Where the files below are kept.
+.SH FILES
+.TP
+.I ~/.cache/nixquery/index
+The index. It can be deleted;
+.B n$
+builds it again.
+.TP
+.I ~/.config/nixquery/config
+The settings.
+.SH NOTES
+Programs enabled with an option, such as
+.BR "programs.git.enable = true" ,
+count as automatic, because a NixOS or Home Manager module adds the package.
+.PP
+System configurations that are not flakes are not read, so for them it is not known
+which system packages were chosen by hand.
+.PP
+Files of packages that are not installed cannot be found; use
+.BR nix\-locate (1).
+.PP
+Packages installed by apt, dnf or Homebrew are not shown.
+.PP
+If Nix does not have the source of nixpkgs or of a flake input yet, updating the index
+downloads it to the store, as any Nix command would.
+.SH EXAMPLES
+.EX
+n$ search json parser
+n$ list \-\-manual \(aqpython*\(aq
+n$ has rg
+n$ used\-by openssl
+.EE
+.SH SEE ALSO
+.BR nix (1),
+.BR nix\-locate (1)

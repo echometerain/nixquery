@@ -17,6 +17,13 @@ stdenv.mkDerivation {
     fileset = lib.fileset.unions [
       ../meson.build
       ../src
+      ../man
+      ../completions
+      ./common.nix
+      ./info.nix
+      ./paths.nix
+      ./set.nix
+      ./system.nix
       ../tests
     ];
   };
@@ -41,7 +48,9 @@ stdenv.mkDerivation {
 
   meta = {
     description = "Lists, searches and explains Nix packages, like apt list and apt search";
+    homepage = "https://github.com/OWNER/nixquery";
     license = lib.licenses.mit;
+    maintainers = [ ];
     mainProgram = "n$";
     platforms = [
       "x86_64-linux"

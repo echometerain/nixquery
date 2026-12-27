@@ -46,3 +46,9 @@ test('commands', files('tests/commands.sh'),
   args: [n, executable('set_key', 'tests/set_key.c', include_directories: 'src', link_with: lib, dependencies: deps)],
   env: {'TEST_DIR': meson.current_source_dir() / 'tests'},
   timeout: 120)
+
+install_man('man/n$.1')
+datadir = get_option('datadir')
+install_data('completions/n$.bash', rename: 'n$', install_dir: datadir / 'bash-completion' / 'completions')
+install_data('completions/_n$', install_dir: datadir / 'zsh' / 'site-functions')
+install_data('completions/n$.fish', install_dir: datadir / 'fish' / 'vendor_completions.d')
