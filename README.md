@@ -93,12 +93,12 @@ dependent           claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
 
 ```console
 $ n$ deps-on jq
-dunst           1.13.2
-home-manager    0-unstable-2026-08-06
-hyprshot        1.3.0
-nixos-install
-nixos-option    26.11
-xdg-utils       1.2.1
+dunst           1.13.2                  [in profile]
+home-manager    0-unstable-2026-08-06   [in profile]
+hyprshot        1.3.0                   [in profile]
+nixos-install                           [in profile]
+nixos-option    26.11                   [in profile]
+xdg-utils       1.2.1                   [in profile]
 ```
 
 **Use a store path in a script:**

@@ -572,20 +572,20 @@ is "info without a package" "$code" 2
 section "deps"
 export STUB_LOG=$base/log
 run deps ripgrep
-is "deps: itself is left out" "$out" "openssl${t}3.5.1${t}dependency${t}"
+is "deps: itself is left out" "$out" "openssl${t}3.5.1${t}${t}"
 is "deps: installed, so no download" "$(grep -c -- '--store' "$STUB_LOG")" 0
 rm "$STUB_LOG"
 run deps hello
-is "deps: not installed" "$out" "glibc${t}2.42${t}dependency${t}"
+is "deps: not installed" "$out" "glibc${t}2.42${t}${t}"
 is "deps: not installed, so its store path is needed" "$(grep -c -- '--argstr paths' "$STUB_LOG")" 1
 is "deps: asks the cache" "$(grep -c -- '--store https://cache.nixos.org' "$STUB_LOG")" 1
 unset STUB_LOG
 run deps curl
-is "deps: outputs, piped" "$out" "openssl${t}3.0.18${t}dependency${t}bin
-openssl${t}3.5.1${t}dependency${t}bin,out"
+is "deps: outputs, piped" "$out" "openssl${t}3.0.18${t}${t}bin
+openssl${t}3.5.1${t}${t}bin,out"
 run_tty deps curl
-is "deps: outputs, on a terminal" "$out" "openssl   3.0.18 (bin)       dependency
-openssl   3.5.1 (bin, out)   dependency"
+is "deps: outputs, on a terminal" "$out" "openssl   3.0.18 (bin)
+openssl   3.5.1 (bin, out)"
 run deps cowsay
 is "deps: none" "$out$code" 1
 is "deps: none, message" "$err" 'n$: cowsay needs no other packages'
@@ -596,8 +596,11 @@ is "deps: not in the cache" "$out$code" 2
 
 section "deps-on"
 run deps-on openssl
-is "deps-on a dependency" "$out" "curl${t}8.17.0${t}${t}
-ripgrep${t}15.2.0${t}${t}"
+is "deps-on a dependency" "$out" "curl${t}8.17.0${t}profile${t}
+ripgrep${t}15.2.0${t}profile${t}"
+run_tty deps-on openssl
+is "deps-on: on a terminal" "$out" "curl      8.17.0   [in profile]
+ripgrep   15.2.0   [in profile]"
 run deps-on curl
 is "deps-on: nothing" "$out$code" 1
 is "deps-on: nothing, message" "$err" 'n$: no installed package needs curl'

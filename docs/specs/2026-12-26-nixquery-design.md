@@ -257,9 +257,11 @@ the first 20 dependencies and dependents are shown.
 installed it asks the binary cache, which needs internet.
 
 `deps-on` lists what depends directly on the package among everything the active
-profiles need. Results that are not installed packages themselves are marked
-`dependency`, and the package asked about may be one too (`n$ deps-on openssl`).
+profiles need. The package asked about may be only a dependency (`n$ deps-on openssl`).
 Paths used only by old system generations are left out.
+
+In `deps` and `deps-on`, packages that are in a profile themselves are marked `[in profile]`, or
+`profile` when piped. The others are there only because something needs them.
 
 `info`, `deps` and `deps-on` name the outputs meant, unless it is only the main one:
 `gcc 16.2.0 (lib)`, or `openssl 3.5.1 (bin, out)`. When piped, `deps` and `deps-on` have them in

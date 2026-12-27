@@ -15,7 +15,11 @@ that do not exist are skipped:
 5. `/nix/var/nix/profiles/default`
 
 - Home Manager's packages are found inside whichever of these contains them.
-- Dependencies are not installed packages. `n$ list --deps` adds them.
+- Dependencies are not installed packages. They are in the store, where the packages that need them
+  find them, but not in a profile, so you cannot run their commands. `n$ list --deps` adds them.
+- In `deps` and `deps-on`, `[in profile]` marks packages that are installed themselves. The others
+  are only there because something needs them, or not at all if you ask about a package that is not
+  installed.
 - Files that a NixOS or Home Manager module generates, such as `autostart-ibus-daemon`, are listed
   too. They often have no version or package set.
 - Packages from apt, dnf or Homebrew are not shown.

@@ -80,9 +80,10 @@ typedef struct {
   size_t count;
 } Rows;
 
-#define DEPENDENCY "dependency"
+#define DEPENDENCY "dependency" /* for list */
+#define IN_PROFILE "profile"    /* for deps and deps-on */
 /* When rows are merged, the first of these is kept. */
-static const char *const row_marks[] = {"manual", "automatic", "", DEPENDENCY};
+static const char *const row_marks[] = {"manual", "automatic", IN_PROFILE, "", DEPENDENCY};
 
 static Row *rows_add(Rows *rows, const char *name, const char *version, const char *mark) {
   if (rows->count % 256 == 0) rows->items = mem_resize(rows->items, rows->count + 256, sizeof *rows->items);
@@ -171,7 +172,8 @@ static void rows_print(Rows *rows, const App *app) {
     Row *row = &rows->items[i];
     char *version = terminal ? version_with_outputs(row) : str_copy(row->version);
     char *outputs = join_outputs(row, ",");
-    table_add(table, (const char *[]){row->name, version, row->mark, outputs}, NULL);
+    const char *mark = terminal && strcmp(row->mark, IN_PROFILE) == 0 ? "[in profile]" : row->mark;
+    table_add(table, (const char *[]){row->name, version, mark, outputs}, NULL);
     free(version);
     free(outputs);
   }
@@ -756,8 +758,8 @@ static void rows_add_others(Rows *rows, const Installed *installed, const StrLis
     bool is_own = own && strcmp(name.pname, own->pname) == 0 && strcmp(name.version, own->version) == 0;
     const Package *package = installed_owner(installed, path);
     Row *row = NULL;
-    if (package && !is_own) row = rows_add(rows, package->pname, package->version, "");
-    else if (!is_own && !is_part_of_profile(installed, path)) row = rows_add(rows, name.pname, name.version, DEPENDENCY);
+    if (package && !is_own) row = rows_add(rows, package->pname, package->version, package->hidden ? "" : IN_PROFILE);
+    else if (!is_own && !is_part_of_profile(installed, path)) row = rows_add(rows, name.pname, name.version, "");
     if (row) list_add(&row->outputs, *name.output ? name.output : "out");
     store_name_free(&name);
   }

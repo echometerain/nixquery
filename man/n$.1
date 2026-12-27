@@ -185,7 +185,7 @@ has	T{
 name, version, file, \fBhidden\fR / empty
 T}
 deps, deps\-on	T{
-name, version, \fBdependency\fR / empty, outputs separated by commas / empty
+name, version, \fBprofile\fR / empty, outputs separated by commas / empty
 T}
 path	T{
 store path
@@ -200,8 +200,8 @@ The third field of
 is empty if it is not known whether the package was manually installed.
 In
 .BR deps " and " deps\-on ,
-.B dependency
-means that the package is not an installed package itself.
+.B profile
+means that the package is itself in a profile, and not only there because others need it.
 The outputs are empty if only the main one is meant; otherwise
 .B out
 is the main one.
