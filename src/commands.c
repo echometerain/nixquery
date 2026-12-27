@@ -3,10 +3,12 @@
 #include <dirent.h>
 #include <getopt.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "index.h"
@@ -384,6 +386,198 @@ int command_has(const App *app, int argc, char **argv) {
   hint_outdated(app, outdated);
   list_free(&profiles);
   installed_free(&installed);
+  return code;
+}
+
+/* ---- search ---- */
+
+enum { TERMINAL_LIMIT = 20, OLD_AFTER_DAYS = 5, SECONDS_PER_DAY = 86400 };
+
+typedef struct {
+  char *text; /* holds the fields of entry */
+  Entry entry;
+  int order; /* lower is better: a Rank, or the number of edits */
+  bool installed;
+} Result;
+
+typedef struct {
+  const StrList *words;
+  bool similar; /* look for similar names instead */
+  Result *items;
+  size_t count;
+} Results;
+
+/* The edits needed for all words to match, or -1. */
+static int count_edits(const Entry *entry, const StrList *words) {
+  int total = 0;
+  for (size_t i = 0; i < words->count; i++) {
+    StrList word = {&words->items[i], 1};
+    int edits = match_entry(entry, &word) != NO_MATCH ? 0 : match_similar(entry, words->items[i]);
+    if (edits < 0) return -1;
+    total += edits;
+  }
+  return total;
+}
+
+static void visit_package(const char *key, const char *value, void *context) {
+  Results *results = context;
+  size_t attr_length = strlen(key) - strlen("pkg:");
+  char *text = str_format("%s\t%s", key + strlen("pkg:"), value);
+  text[attr_length] = '\0';
+  char *rest = text + attr_length + 1;
+  Entry entry = {.attr = text};
+  entry.pname = str_next(&rest, '\t');
+  entry.version = rest ? str_next(&rest, '\t') : "";
+  entry.description = rest ? rest : "";
+
+  int order = results->similar ? count_edits(&entry, results->words) : (int)match_entry(&entry, results->words);
+  if (order < 0 || (!results->similar && order == NO_MATCH)) {
+    free(text);
+    return;
+  }
+  if (results->count % 256 == 0)
+    results->items = mem_resize(results->items, results->count + 256, sizeof *results->items);
+  results->items[results->count++] = (Result){.text = text, .entry = entry, .order = order};
+}
+
+static void visit_installed(const char *key, const char *value, void *context) {
+  (void)key;
+  list_add(context, value);
+}
+
+/* Reads the matching packages from the index. */
+static Results find_packages(Db *db, const StrList *words, bool similar) {
+  Results results = {.words = words, .similar = similar};
+  StrList installed = {0};
+  db_each(db, "pkg:", visit_package, &results);
+  db_each(db, "path:", visit_installed, &installed);
+  list_sort(&installed);
+  for (size_t i = 0; i < results.count; i++)
+    results.items[i].installed = list_has_sorted(&installed, results.items[i].entry.attr);
+  list_free(&installed);
+  return results;
+}
+
+static void results_free(Results *results) {
+  for (size_t i = 0; i < results->count; i++) free(results->items[i].text);
+  free(results->items);
+  *results = (Results){0};
+}
+
+static int compare_results(const void *a, const void *b) {
+  const Result *x = a, *y = b;
+  if (x->order != y->order) return x->order - y->order;
+  bool x_top = entry_top_level(&x->entry), y_top = entry_top_level(&y->entry);
+  if (x_top != y_top) return x_top ? -1 : 1;
+  return compare_names(x->entry.attr, y->entry.attr);
+}
+
+static bool from_input(const Entry *entry) {
+  return strchr(entry->attr, '#') != NULL;
+}
+
+/* Packages in nixpkgs with the same own name and version, the best attribute first. */
+static int compare_duplicates(const void *a, const void *b) {
+  const Entry *x = &((const Result *)a)->entry, *y = &((const Result *)b)->entry;
+  int order = (int)from_input(x) - (int)from_input(y);
+  if (!order) order = strcmp(entry_own_name(x), entry_own_name(y));
+  if (!order) order = strcmp(x->version, y->version);
+  if (!order) order = attr_is_better(x->attr, y->attr) ? -1 : 1;
+  return order;
+}
+
+static void merge_duplicates(Results *results) {
+  size_t kept = 0;
+  if (results->count) qsort(results->items, results->count, sizeof *results->items, compare_duplicates);
+  for (size_t i = 0; i < results->count; i++) {
+    Result *result = &results->items[i], *last = kept ? &results->items[kept - 1] : NULL;
+    if (!last || from_input(&result->entry) || strcmp(last->entry.version, result->entry.version) != 0 ||
+        strcmp(entry_own_name(&last->entry), entry_own_name(&result->entry)) != 0) {
+      results->items[kept++] = *result;
+      continue;
+    }
+    last->installed = last->installed || result->installed;
+    if (result->order < last->order) last->order = result->order;
+    free(result->text);
+  }
+  results->count = kept;
+}
+
+/* The days since the last update if that is too long ago, else 0. */
+static long days_if_old(Db *db) {
+  char *updated = db_get(db, "meta:updated");
+  long long age = updated ? (long long)time(NULL) - atoll(updated) : 0;
+  free(updated);
+  return age > OLD_AFTER_DAYS * SECONDS_PER_DAY ? (long)(age / SECONDS_PER_DAY) : 0;
+}
+
+/* A positive number, or 0 if the text is not one. */
+static size_t parse_limit(const char *text) {
+  char *end;
+  long number = strtol(text, &end, 10);
+  return *end == '\0' && number > 0 ? (size_t)number : 0;
+}
+
+static char *join_words(const StrList *words) {
+  char *text = str_copy(words->items[0]);
+  for (size_t i = 1; i < words->count; i++) {
+    char *longer = str_format("%s %s", text, words->items[i]);
+    free(text);
+    text = longer;
+  }
+  return text;
+}
+
+static void print_results(const Results *results, size_t limit, const App *app) {
+  Table *table = table_new(3);
+  const char *installed = app->ui.terminal ? "[installed]" : "installed";
+  for (size_t i = 0; i < results->count && i < limit; i++) {
+    const Result *result = &results->items[i];
+    const char *cells[] = {result->entry.attr, result->entry.version, result->installed ? installed : ""};
+    table_add(table, cells, result->entry.description);
+  }
+  table_print(table, &app->ui);
+}
+
+int command_search(const App *app, int argc, char **argv) {
+  static const struct option options[] = {{"all", no_argument, NULL, 'a'}, {"limit", required_argument, NULL, 'l'}, {0}};
+  size_t limit = app->ui.terminal ? TERMINAL_LIMIT : SIZE_MAX;
+  for (int option; (option = next_option(argc, argv, options)) != -1;) {
+    if (option == '?') return ERROR;
+    limit = option == 'a' ? SIZE_MAX : parse_limit(optarg);
+    if (limit > 0) continue;
+    ui_error("--limit needs a number above 0");
+    return ERROR;
+  }
+  StrList words = {argv + optind, (size_t)(argc - optind)};
+  if (words.count == 0 || list_has(&words, "")) {
+    ui_error(words.count ? "a search word cannot be empty" : "search needs a word");
+    return ERROR;
+  }
+
+  bool outdated, has_set = false;
+  Db *db = open_index(app, true, &outdated);
+  if (!db) return ERROR;
+  long days = days_if_old(db);
+  Results results = find_packages(db, &words, false);
+  bool similar = results.count == 0;
+  if (similar) results = find_packages(db, &words, true);
+  db_close(db);
+
+  for (size_t i = 0; i < words.count; i++) has_set = has_set || strpbrk(words.items[i], ".#");
+  if (!has_set) merge_duplicates(&results);
+  if (results.count) qsort(results.items, results.count, sizeof *results.items, compare_results);
+
+  char *text = join_words(&words);
+  if (results.count == 0) ui_error("no package matches \"%s\"", text);
+  else if (similar) ui_note("No match for \"%s\". Similar names:", text);
+  free(text);
+  print_results(&results, limit, app);
+  if (results.count > limit) ui_hint(&app->ui, "%zu more; use --all or --limit N", results.count - limit);
+  if (days) ui_warn("index was last updated %ld days ago; run: n$", days);
+  hint_outdated(app, outdated);
+  int code = results.count ? FOUND : NOTHING;
+  results_free(&results);
   return code;
 }
 

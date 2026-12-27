@@ -246,18 +246,11 @@ static char *find_candidates(Update *update) {
   return text;
 }
 
-/* Whether attribute a is a better name for a package than b, which may be NULL. */
-static bool is_better_name(const char *a, const char *b) {
-  if (!b) return true;
-  size_t a_length = strlen(a), b_length = strlen(b);
-  return a_length != b_length ? a_length < b_length : strcmp(a, b) < 0;
-}
-
 /* The best of the attributes listed for a store path, or NULL. */
 static const char *best_attribute(const char *path, const StrList *paths, const StrList *attributes) {
   const char *best = NULL;
   for (size_t i = 0; i < paths->count; i++)
-    if (strcmp(paths->items[i], path) == 0 && is_better_name(attributes->items[i], best))
+    if (strcmp(paths->items[i], path) == 0 && (!best || attr_is_better(attributes->items[i], best)))
       best = attributes->items[i];
   return best;
 }

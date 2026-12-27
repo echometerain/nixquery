@@ -29,6 +29,11 @@ bool entry_top_level(const Entry *entry) {
   return split(entry->attr).separator == '\0';
 }
 
+bool attr_is_better(const char *a, const char *b) {
+  size_t a_length = strlen(a), b_length = strlen(b);
+  return a_length != b_length ? a_length < b_length : strcmp(a, b) < 0;
+}
+
 static Rank rank_name(const char *name, const char *word) {
   if (str_starts(name, word)) return name[strlen(word)] == '\0' ? EXACT : PREFIX;
   return str_contains(name, word) ? CONTAINS : NO_MATCH;
@@ -123,10 +128,8 @@ int match_similar(const Entry *entry, const char *word) {
     return name < 0 ? -1 : set + name;
   }
   if (attr.separator == '.') return -1;
-  int own = edits(word, length, attr.name, strlen(attr.name));
-  if (attr.separator) return own;
-  int pname = edits(word, length, entry->pname, strlen(entry->pname));
-  return own < 0 ? pname : pname < 0 ? own : min(own, pname);
+  /* Not pname: many variants share it, such as firefox and firefox-beta. */
+  return edits(word, length, attr.name, strlen(attr.name));
 }
 
 bool match_pattern(const char *name, const char *pattern) {

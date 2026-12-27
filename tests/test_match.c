@@ -60,6 +60,8 @@ int main(void) {
   CHECK(match_similar(&gimp, "gmp") == -1);
   CHECK(match_similar(&set_firefox, "firefx") == -1);
   CHECK(match_similar(&twilight, "twilihgt") == 1);
+  static const Entry beta = {"firefox-beta", "firefox", "163", ""};
+  CHECK(match_similar(&beta, "firefx") == -1); /* by attribute only, or every variant is listed */
   CHECK(match_similar(&firefox, "chromium") == -1);
   CHECK(match_similar(&firefox, "fierfxo") == -1); /* two edits, one allowed */
 

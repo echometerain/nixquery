@@ -171,5 +171,112 @@ is "has: the first in PATH is used" "$out" "ripgrep${t}16.0${t}bin/rg${t}
 ripgrep${t}15.2.0${t}bin/rg${t}hidden"
 PATH=$old_path NIXQUERY_PROFILES=$system_and_user
 
+section "search"
+summary="Utility that combines the usability of The Silver Searcher with the raw speed of grep"
+replacer="Interactive replacer for ripgrep that makes it easy to find and replace across files"
+run search ripgrep
+is "search, piped" "$out" "ripgrep${t}15.2.0${t}installed${t}$summary
+repgrep${t}0.17.1${t}${t}$replacer"
+is "search exit code" "$code" 0
+is "search, piped, says nothing else" "$err" ""
+run_tty search ripgrep
+is "search on a terminal" "$out" "ripgrep   15.2.0   [installed]
+  Utility that combines the usability of The Silver Searche…
+repgrep   0.17.1
+  Interactive replacer for ripgrep that makes it easy to fi…"
+run search FIREFOX beta
+is "search: every word" "$out" "firefox-beta${t}163.0${t}${t}Web browser built from Firefox Beta source tree"
+run search emacs
+is "search: sets do not match by set name" "$out" "emacsPackages.emacs-extra${t}2.0${t}${t}Extras for Emacs"
+run search emacspackages.ben
+is "search: a dotted word" "$out" "emacsPackages.benchstat${t}1.0${t}${t}Compare benchmarks"
+run search emacspakages.ben
+is "search: a typo in a set" "$out" "emacsPackages.benchstat${t}1.0${t}${t}Compare benchmarks"
+run search node.js
+is "search: a dot that names no set" "$out" "nodejs${t}24.1${t}${t}Event-driven I/O framework for the V8 JavaScript engine, node.js"
+run search 'zen-browser#'
+is "search: a flake input" "$out" "zen-browser#twilight${t}1.28t${t}${t}Private web browser"
+run search calculator
+is "search: installed from a flake input" "$out" "gnome-calculator${t}49.1${t}${t}Application that solves mathematical equations
+tools#calc${t}49.1${t}installed${t}Calculator from another flake"
+
+run search widget
+is "search, piped, is not cut" "$(echo "$out" | wc -l | tr -d ' ')" 25
+run_tty search widget
+is "search on a terminal stops at 20" "$(echo "$out" | grep -c '^widget')" 20
+is "search says how many are left" "$err" "5 more; use --all or --limit N"
+run_tty search widget --all
+is "search --all" "$(echo "$out" | grep -c '^widget')" 25
+is "search --all leaves nothing" "$err" ""
+run search --limit 3 widget
+is "search --limit" "$out" "widget-01${t}1.0${t}${t}A widget
+widget-02${t}1.0${t}${t}A widget
+widget-03${t}1.0${t}${t}A widget"
+for limit in 0 -1 x 3x ''; do
+  run search widget --limit "$limit"
+  is "search --limit '$limit'" "$out$code" 2
+done
+
+run search requests
+is "search: duplicates are merged" "$out" "python312Packages.requests${t}2.31.0${t}${t}HTTP library for Python
+python3Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
+run search python314Packages.requests
+is "search: a dotted word finds its own set" "$out" "python314Packages.requests${t}2.32.5${t}${t}HTTP library for Python"
+run search packages.requests
+is "search: not part of a set name" "$out$code" 1
+
+run search firefx
+is "search: typo" "$out" "firefox${t}162.0.1${t}installed${t}Web browser built from Firefox source tree"
+is "search: typo, note" "$err" 'No match for "firefx". Similar names:'
+is "search: typo, exit code" "$code" 0
+run search qqqqqqqq
+is "search: nothing" "$out$code" 1
+is "search: nothing, message" "$err" 'n$: no package matches "qqqqqqqq"'
+
+run search 'c++'
+is "search: c++" "$out" "libsigcxx${t}3.6${t}${t}Typesafe callback system"
+run search '['
+is "search: [" "$out" "brackets${t}1.0${t}${t}Editor [discontinued] for *"
+run search '*'
+is "search: *" "$out" "brackets${t}1.0${t}${t}Editor [discontinued] for *"
+run search ''
+is "search: empty word" "$out$code" 2
+run search rip ''
+is "search: one empty word" "$out$code" 2
+run search
+is "search: no word" "$out$code" 2
+
+section "an old index"
+index=$XDG_CACHE_HOME/nixquery/index
+updated_ago() { "$set_key" "$index" meta:updated $(($(date +%s) - $1)); }
+day=86400
+run search cowsay
+fresh=$out
+updated_ago $((5 * day - 60))
+run search cowsay
+is "search: not yet 5 days old" "$err" ""
+updated_ago $((5 * day + 60))
+run search cowsay
+is "search: just over 5 days, piped" "$err" 'n$: warning: index was last updated 5 days ago; run: n$'
+is "search: a warning does not change the results" "$out$code" "${fresh}0"
+updated_ago $((12 * day + 60))
+run_tty search cowsay
+is "search: 12 days, on a terminal" "$err" 'n$: warning: index was last updated 12 days ago; run: n$'
+run search qqqqqqqq
+has_text "search: warned when nothing is found" "$err" "12 days ago"
+is "search: warned, exit code" "$code" 1
+run list cowsay
+is "list does not warn about age" "$err" ""
+run_tty has rg
+is "has does not warn about age" "$err" ""
+updated_ago 0
+
+section "search without an index"
+mv "$XDG_CACHE_HOME/nixquery" "$base/kept"
+run search ripgrep
+is "search without an index" "$out$code" 2
+is "search without an index, message" "$err" 'n$: no index yet; run: n$'
+mv "$base/kept" "$XDG_CACHE_HOME/nixquery"
+
 section "end"
 exit 0
