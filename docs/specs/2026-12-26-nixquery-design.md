@@ -328,8 +328,12 @@ set, such as `kdePackages`, or `pkgs` for the top level. Input and set are empty
 
 - **System and Home Manager:** `manual.nix` looks for the same name, defined in the same place,
   among the packages that the inputs offer; otherwise the input is the one whose source defines the package. The set is
-  the one in which the package's pname leads to that package, out of a fixed list. Wrappers
-  and generated scripts may have no set.
+  the one in which the package's pname leads to that package, out of a fixed list. For
+  `tmuxPlugins` the prefix `tmuxplugin-` is removed first. If nothing is found, the name is
+  shortened word by word, also with the major version added, so `gcc-wrapper` 14.4.0 is found as
+  `gcc14` and `killall-psmisc` as `killall`. Packages that
+  another package brings into the profile (`propagatedUserEnvPkgs`) are looked up too.
+  Generated files have no set.
 - **`nix profile`:** from the profile's `manifest.json`. `nix-env` does not note it down.
 
 ### Progress

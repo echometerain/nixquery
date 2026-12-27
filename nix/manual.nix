@@ -49,12 +49,34 @@ let
     "perlPackages" "haskellPackages" "luaPackages" "rPackages" "linuxPackages" "llvmPackages" "gst_all_1"
     "jetbrains" "nerd-fonts" "hunspellDicts" "aspellDicts" "libsForQt5" "qt6"
   ];
-  setOf = p: let name = nameOf p; in
+  setOf = p: let
+      name = nameOf p;
+      has = s: n: c.try false (pkgs ? ${s}.${n}) && same p pkgs.${s}.${n};
+      plugin = builtins.match "tmuxplugin-(.*)" name;
+    in
     if builtins.match ".*/pkgs/by-name/.*" (position p) != null || same p (pkgs.${name} or null) then "pkgs"
-    else first (builtins.filter (s: c.try false (pkgs ? ${s}.${name}) && same p pkgs.${s}.${name}) sets);
+    else if plugin != null && has "tmuxPlugins" (first plugin) then "tmuxPlugins"
+    else let found = builtins.filter (s: has s name) sets; in
+      if found == [ ] && builtins.any (n: same p (pkgs.${n} or null)) (shorterNames p) then "pkgs"
+      else first found;
+  # Attributes that a wrapper may have: "gcc-wrapper-14.4.0" is gcc or gcc14, "killall-psmisc-23.7" is killall.
+  shorterNames = p: let
+      parsed = builtins.parseDrvName (c.plain p.name);
+      words = builtins.filter builtins.isString (builtins.split "-" parsed.name);
+      starts = builtins.genList (i: builtins.concatStringsSep "-" (builtins.genList (builtins.elemAt words) (i + 1)))
+        (builtins.length words - 1);
+      major = first (builtins.splitVersion parsed.version);
+    in builtins.concatMap (n: [ n ] ++ (if major == "" then [ ] else [ "${n}${major}" "${n}_${major}" ])) starts;
 
-  chosen = option: builtins.concatMap (d: map (package: { inherit package; manual = !automatic (toString d.file); })
+  chosen = option: builtins.concatMap (d: builtins.concatMap (package:
+      [ { inherit package; manual = !automatic (toString d.file); } ]
+      ++ map (package: { inherit package; manual = false; }) (brought package))
     (builtins.filter c.isPackage d.value)) (option.definitionsWithLocations or [ ]);
+  # The packages that this one brings into the profile, such as kpmcore with partitionmanager.
+  brought = p: let
+      tried = builtins.tryEval (p.propagatedUserEnvPkgs or [ ]);
+      direct = if tried.success && builtins.isList tried.value then builtins.filter c.isPackage tried.value else [ ];
+    in direct ++ builtins.concatMap brought direct;
   describe = { package, manual }: let names = [ (c.plain (package.name or "")) (nameOf package) ]; in
     (if manual then c.row ([ "manual" ] ++ names) else "")
       + c.row ([ "from" ] ++ names ++ [ (inputOf package) (setOf package) ]);
