@@ -1,6 +1,7 @@
 #include "commands.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <getopt.h>
 #include <limits.h>
 #include <stdint.h>
@@ -783,6 +784,68 @@ int command_used_by(const App *app, int argc, char **argv) {
   free(pname);
   installed_free(&installed);
   return code;
+}
+
+/* ---- config ---- */
+
+/* Checks a new value and puts it in *setting. False after printing why it cannot be used. */
+static bool change_setting(const char *value, char **setting, bool *is_default) {
+  *is_default = strcmp(value, "default") == 0;
+  if (*is_default) return true;
+  if (!*value) {
+    ui_error("a setting cannot be empty; use \"default\" to restore it");
+    return false;
+  }
+  char *flake = config_absolute(value);
+  RunResult result = run((char *[]){"nix", "--extra-experimental-features", "nix-command flakes", "flake",
+                                    "metadata", "--no-write-lock-file", flake, NULL});
+  bool usable = result.status == 0;
+  if (usable) {
+    free(*setting);
+    *setting = flake;
+  } else {
+    char *reason = run_nix_error(&result);
+    ui_error("cannot use %s: %s", flake, reason);
+    free(reason);
+    free(flake);
+  }
+  run_result_free(&result);
+  return usable;
+}
+
+int command_config(const App *app, int argc, char **argv) {
+  static const struct option options[] = {
+    {"flake", required_argument, NULL, 'f'}, {"nixpkgs", required_argument, NULL, 'n'}, {0}};
+  Config config = config_load();
+  bool flake = false, nixpkgs = false, valid = true;
+  for (int option; valid && (option = next_option(argc, argv, options)) != -1;) {
+    if (option == '?') valid = false;
+    if (option == 'f') flake = valid = change_setting(optarg, &config.flake, &config.flake_is_default);
+    if (option == 'n') nixpkgs = valid = change_setting(optarg, &config.nixpkgs, &config.nixpkgs_is_default);
+  }
+  if (valid && optind < argc) {
+    ui_error("config takes only options; see: n$ --help");
+    valid = false;
+  }
+  bool changed = flake || nixpkgs;
+  if (valid && changed && !config_save(&config)) {
+    ui_error("cannot write the settings: %s", strerror(errno));
+    valid = false;
+  }
+  config_free(&config);
+  if (!valid) return ERROR;
+
+  config = config_load(); /* with the defaults filled in */
+  const char *is_default = app->ui.terminal ? "(default)" : "default";
+  Table *table = table_new(3);
+  if (flake || !changed)
+    table_add(table, (const char *[]){"flake", config.flake, config.flake_is_default ? is_default : ""}, NULL);
+  if (nixpkgs || !changed)
+    table_add(table, (const char *[]){"nixpkgs", config.nixpkgs, config.nixpkgs_is_default ? is_default : ""}, NULL);
+  table_print(table, &app->ui);
+  if (changed) ui_hint(&app->ui, "Run n$ to update the index.");
+  config_free(&config);
+  return FOUND;
 }
 
 /* ---- update ---- */

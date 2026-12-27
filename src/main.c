@@ -21,6 +21,7 @@ static const Command commands[] = {
   {"deps", "depends", "PACKAGE", command_deps, "Show what a package needs"},
   {"used-by", "rdepends", "PACKAGE", command_used_by, "Show the installed packages that need it"},
   {"path", NULL, "PACKAGE [--output NAME]", command_path, "Print an installed package's store path"},
+  {"config", NULL, "[--flake FLAKE] [--nixpkgs FLAKE]", command_config, "Show or change settings"},
 };
 enum { COMMAND_COUNT = sizeof commands / sizeof *commands };
 
@@ -30,7 +31,7 @@ static void print_help(FILE *file) {
     const Command *command = &commands[i];
     char usage[80];
     snprintf(usage, sizeof usage, "n$ %s%s%s", command->name, *command->name ? " " : "", command->arguments);
-    fprintf(file, "  %-40s %s\n", usage, command->help);
+    fprintf(file, "  %-45s %s\n", usage, command->help);
   }
   fputs("\nOther options: --help, --version. More: man 'n$'\n", file);
 }

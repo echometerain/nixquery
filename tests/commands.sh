@@ -351,5 +351,111 @@ run used-by nosuch
 is "used-by: unknown" "$out$code" 1
 is "used-by: unknown, message" "$err" 'n$: nothing installed contains "nosuch"'
 
+section "config"
+run config
+is "config" "$out" "flake${t}/config${t}
+nixpkgs${t}nixpkgs${t}default"
+run_tty config
+is "config on a terminal" "$out" "flake     /config
+nixpkgs   nixpkgs   (default)"
+run config --flake /missing
+is "config: a bad value" "$out$code" 2
+is "config: a bad value, message" "$err" "n\$: cannot use /missing: path '/missing' does not exist"
+is "config: a bad value changes nothing" "$(cat "$settings")" "flake=/config"
+run config --nixpkgs github:x/y --flake /missing
+is "config: one bad value changes nothing" "$code$(cat "$settings")" "2flake=/config"
+mkdir -p "$HOME/dotfiles"
+run_tty config --flake '~/dotfiles'
+is "config --flake" "$out" "flake   $HOME/dotfiles"
+is "config: what to do next" "$err" 'Run n$ to update the index.'
+is "config --flake is saved" "$(cat "$settings")" "flake=$HOME/dotfiles"
+run config --flake /other --nixpkgs github:x/y
+is "config: both" "$out" "flake${t}/other${t}
+nixpkgs${t}github:x/y${t}"
+is "config, piped, has no hints" "$err" ""
+run_tty list ripgrep
+is "a changed setting: hint" "$err" 'index is out of date; run: n$'
+is "a changed setting: still works" "$out$code" "ripgrep   15.2.00"
+run list ripgrep
+is "a changed setting: no hint when piped" "$err" ""
+run config --nixpkgs default --flake /config
+is "config: default restores" "$out" "flake${t}/config${t}
+nixpkgs${t}nixpkgs${t}default"
+is "config: default is not stored" "$(cat "$settings")" "flake=/config"
+run config --flake default
+is "config: --flake default" "$(cat "$settings")" ""
+echo "flake=/config" > "$settings"
+run config --flake ''
+is "config: an empty value" "$code" 2
+run config something
+is "config: a stray word" "$code" 2
+printf 'flake=/config\nflake=/config\nhttp://x\n' > "$settings"
+run config
+is "config: odd lines are ignored" "$code" 0
+echo "flake=/config" > "$settings"
+
+section "aliases"
+same() { # ALIAS NAME ARGUMENT
+  run "$1" "$3"; alias_result=$code$out$err
+  run "$2" "$3"
+  is "$1 is $2" "$alias_result" "$code$out$err"
+}
+same show info ripgrep
+same provides has rg
+same depends deps ripgrep
+same rdepends used-by openssl
+
+section "updating"
+rm -f "$base/log"
+export STUB_LOG=$base/log
+run --if-needed
+is "--if-needed does nothing" "$code$out$err" 0
+run update --if-needed
+is "update --if-needed" "$code$out$err" 0
+[ -e "$STUB_LOG" ] && is "--if-needed does not run Nix" "$(cat "$STUB_LOG")" ""
+run update
+is "update" "$code$out" 0
+unset STUB_LOG
+has_text "the summary: packages" "$err" "Packages             45 + 3 in extra sets"
+has_text "the summary: flake inputs" "$err" "Flake inputs         2"
+has_text "the summary: installed" "$err" "Installed            12, 4 chosen by hand"
+has_text "the summary: time" "$err" "Index updated in "
+run update ripgrep
+is "update takes no package" "$code" 2
+
+section "help and errors"
+run --help
+is "--help" "$code$err" 0
+for word in list search info has deps used-by path config --if-needed; do has_text "--help: $word" "$out" "$word"; done
+case $out in *rdepends*|*'n$ provides'*) is "--help does not list aliases" "$out" "" ;; esac
+help=$out
+run search --help
+is "search --help" "$out$code" "${help}0"
+run --version
+is "--version" "$out$code" "nixquery 0.1.00"
+run install x
+is "an unknown command" "$out$code" 2
+is "an unknown command: help on stderr" "$err" "n\$: unknown command \"install\"
+
+$help"
+run ''
+is "an empty command" "$code" 2
+run --nonsense
+is "an unknown option" "$out$code" 2
+
+old_path=$PATH
+mkdir "$base/tools"
+for tool in cat; do ln -s "$(command -v $tool)" "$base/tools/$tool"; done
+PATH=$base/tools
+for command in '' 'list' 'info ripgrep' 'has rg' 'path jq' 'deps hello' 'used-by jq' 'config --flake /x'; do
+  # shellcheck disable=SC2086
+  run $command
+  is "without Nix: $command" "$out$code" 2
+  has_text "without Nix, message: $command" "$err" 'Nix was not found; is it installed and on your PATH?'
+done
+run search cowsay
+is "search needs no Nix" "$code" 0
+PATH=$old_path
+
 section "end"
 exit 0

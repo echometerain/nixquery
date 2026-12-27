@@ -18,6 +18,7 @@ int command_has(const App *app, int argc, char **argv);
 int command_info(const App *app, int argc, char **argv);
 int command_deps(const App *app, int argc, char **argv);
 int command_used_by(const App *app, int argc, char **argv);
+int command_config(const App *app, int argc, char **argv);
 int command_update(const App *app, int argc, char **argv);
 
 #endif
