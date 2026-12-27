@@ -784,20 +784,18 @@ static Running start_requisites(const Installed *installed) {
 
 /* Adds the packages in the active profiles, and their dependencies, that need this one.
  * requisites: from start_requisites. version may be NULL: any.
- * found gets the names with version that are there. */
+ * versions gets all versions of it that are there. */
 static bool find_users(const Installed *installed, const Running *requisites, const char *pname, const char *version,
-                       Rows *rows, StrList *found) {
+                       Rows *rows, StrList *versions) {
   StrList closure = {0}, targets = {0}, referrers = {0}, users = {0};
   bool succeeded = store_query_finish(requisites, &closure);
   list_sort(&closure);
   /* Every output counts, also those that are only a dependency. */
   for (size_t i = 0; i < closure.count; i++) {
     StoreName name = store_name_parse(closure.items[i]);
-    if (strcmp(name.pname, pname) == 0 && (!version || strcmp(name.version, version) == 0)) {
-      char *full_name = str_format("%s%s%s", name.pname, *name.version ? "-" : "", name.version);
-      list_add(&targets, closure.items[i]);
-      if (!list_has(found, full_name)) list_add(found, full_name);
-      free(full_name);
+    if (strcmp(name.pname, pname) == 0) {
+      if (!version || strcmp(name.version, version) == 0) list_add(&targets, closure.items[i]);
+      if (!list_has(versions, name.version)) list_add(versions, name.version);
     }
     store_name_free(&name);
   }
@@ -989,6 +987,24 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
   return succeeded;
 }
 
+/* Adds the versions that are in the store only because other packages need them. */
+static void add_other_versions(Table *table, const App *app, const Installed *installed, const char *pname,
+                               StrList *versions) {
+  StrList others = {0};
+  list_sort(versions);
+  for (size_t i = 0; i < versions->count; i++) {
+    bool in_profile = false;
+    for (size_t j = 0; j < installed->count && !in_profile; j++) {
+      const Package *package = &installed->items[j];
+      in_profile = !package->hidden && strcmp(package->pname, pname) == 0 &&
+                   strcmp(package->version, versions->items[i]) == 0;
+    }
+    if (!in_profile && *versions->items[i]) list_add(&others, versions->items[i]);
+  }
+  add_values(table, app, "non-profile versions", &others, 0, NULL);
+  list_free(&others);
+}
+
 int command_info(const App *app, int argc, char **argv) {
   const char *name = only_argument(argc, argv, "package");
   if (!name) return ERROR;
@@ -1032,15 +1048,21 @@ int command_info(const App *app, int argc, char **argv) {
   const Package *package = find_exact(app, &installed, name, full_name, &code);
   Mark mark = package ? package->mark : MARK_UNKNOWN;
   Rows users = {0};
-  StrList found = {0};
-  char *pname = wanted_pname(app, package, name);
-  if (!find_users(&installed, &requisites, pname, package ? package->version : NULL, &users, &found)) code = ERROR;
-  free(pname);
+  StrList versions = {0};
+  /* The names as in a store path, which can differ from Nix's: "python3.14-requests", not "requests". */
+  char *store_path = str_format("%032d-%s", 0, full_name);
+  StoreName described = store_name_parse(store_path);
+  free(store_path);
+  const char *pname = package ? package->pname : described.pname;
+  if (!find_users(&installed, &requisites, pname, package ? package->version : described.version, &users, &versions))
+    code = ERROR;
   if (!installed.failed)
     add_field(table, "installed", mark == MARK_MANUAL ? "yes, manual" : mark == MARK_AUTOMATIC ? "yes, automatic"
-                                  : package ? "yes" : list_has(&found, full_name) ? "no, non-profile dependency" : "no");
-  list_free(&found);
+                                  : package ? "yes" : list_has(&versions, described.version) ? "no, non-profile dependency" : "no");
   if (package && strcmp(package->version, version) != 0) add_field(table, "installed version", package->version);
+  add_other_versions(table, app, &installed, pname, &versions);
+  list_free(&versions);
+  store_name_free(&described);
   if (package && !add_installed_fields(table, app, &installed, package, name)) code = ERROR;
   add_row_values(table, app, "build dependencies", &build, NULL, name);
   add_row_values(table, app, "dependent", &users, "deps-on", name);
@@ -1097,17 +1119,17 @@ int command_deps_on(const App *app, int argc, char **argv) {
   const Package *package = installed_find(&installed, name, NULL);
   char *pname = wanted_pname(app, package, name);
   Rows rows = {0};
-  StrList found = {0};
+  StrList versions = {0};
   Running requisites = start_requisites(&installed);
-  bool succeeded = find_users(&installed, &requisites, pname, package ? package->version : NULL, &rows, &found) &&
+  bool succeeded = find_users(&installed, &requisites, pname, package ? package->version : NULL, &rows, &versions) &&
                    !installed.failed;
 
   int code = !succeeded ? ERROR : rows.count ? FOUND : NOTHING;
-  if (code == NOTHING && (found.count || package)) ui_error("no installed package needs %s", name);
+  if (code == NOTHING && (versions.count || package)) ui_error("no installed package needs %s", name);
   else if (code == NOTHING) ui_error("nothing installed contains \"%s\"", name);
   rows_print(&rows, app);
   free(pname);
-  list_free(&found);
+  list_free(&versions);
   installed_free(&installed);
   return code;
 }

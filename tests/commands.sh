@@ -553,8 +553,17 @@ is "info: only a dependency" "$out" "name${t}openssl
 version${t}3.5.1
 from${t}nixpkgs
 installed${t}no, non-profile dependency
+non-profile versions${t}3.0.18
+non-profile versions${t}3.5.1
 dependent${t}curl 8.17.0
 dependent${t}ripgrep 15.2.0"
+run info openssl_4
+is "info: only other versions are there" "$out" "name${t}openssl_4
+version${t}4.0
+from${t}nixpkgs
+installed${t}no
+non-profile versions${t}3.0.18
+non-profile versions${t}3.5.1"
 run info 'zen-browser#twilight'
 is "info: a flake input" "$out" "name${t}zen-browser#twilight
 version${t}1.28t

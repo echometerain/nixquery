@@ -152,6 +152,10 @@ mark in `search` depends on this, so it can be on another attribute than the one
 
 - **`installed`** is `no, non-profile dependency` if this version is in the store only because
   installed packages need it.
+- **`non-profile versions`** are all versions in the store that installed packages need but that are
+  not in a profile themselves.
+- **`dependent`** lists what needs the installed version, or else the version that `info` shows. If
+  the package is not installed, `n$ deps-on` covers all its versions instead.
 - **`depends on`** is what the installed package needs to run, found by looking at which store paths
   its files refer to. **`with dependencies`** counts these, what they need in turn, and the package
   itself.
