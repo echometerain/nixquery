@@ -11,20 +11,20 @@ profile or configuration. It works on NixOS, on other Linux distributions with N
 Try it without installing:
 
 ```sh
-nix run github:OWNER/nixquery -- list
+nix run github:echometerain/nixquery -- list
 ```
 
 Add it to your profile:
 
 ```sh
-nix profile install github:OWNER/nixquery
+nix profile install github:echometerain/nixquery
 ```
 
 Or add it to a flake configuration:
 
 ```nix
 {
-  inputs.nixquery.url = "github:OWNER/nixquery";
+  inputs.nixquery.url = "github:echometerain/nixquery";
 
   # then, in a NixOS or nix-darwin module that receives `inputs` and `pkgs`:
   environment.systemPackages = [

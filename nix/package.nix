@@ -50,9 +50,15 @@ stdenv.mkDerivation {
 
   meta = {
     description = "Lists, searches and explains Nix packages, like apt list and apt search";
-    homepage = "https://github.com/OWNER/nixquery";
+    homepage = "https://github.com/echometerain/nixquery";
     license = lib.licenses.mit;
-    maintainers = [ ];
+    maintainers = [
+      {
+        name = "echometerain";
+        github = "echometerain";
+        githubId = 70437021;
+      }
+    ];
     mainProgram = "n$";
     platforms = [
       "x86_64-linux"
