@@ -1,28 +1,23 @@
-# nixquery
+# nixquery - n$
 
-**Ask Nix anything. Change nothing.**
+Blazingly fast 🚀 Nix package search
 
-`n$` tells you what you have, what you could have, and what needs what: `apt list`,
-`apt search` and `apt show`, for Nix. It is read-only, so it never installs, removes or
-builds packages.
-
-| Command | What it answers |
+| Command | Description |
 |---|---|
-| `n$ list [PATTERN]` | What is installed? |
-| `n$ list --manual` | What did I choose myself? |
-| `n$ list --deps` | What is installed, including dependencies? |
-| `n$ search WORD...` | What packages are there? |
-| `n$ search --update` | The same, with a fresh package list; needed with a custom nixpkgs or outside NixOS |
-| `n$ info PACKAGE` | What is this package? |
-| `n$ has NAME` | Which installed package gives me this command or desktop entry? |
-| `n$ deps PACKAGE` | What does it need? |
-| `n$ used-by PACKAGE` | What needs it? |
-| `n$ path PACKAGE` | Where is it in the store? |
-| `n$ config` | Which configuration and nixpkgs are used? |
-| `n$` | Which commands are there? |
+| `n$ list [PATTERN]` | List installed packages |
+| `n$ list --manual` | List only packages chosen by hand |
+| `n$ list --deps` | List installed packages and their dependencies |
+| `n$ search WORD...` | Search all available packages |
+| `n$ search --update` | Update the package list (required for a custom nixpkgs or outside NixOS) |
+| `n$ info PACKAGE` | Show package details |
+| `n$ has NAME` | Find the installed package that provides a command or desktop entry |
+| `n$ deps PACKAGE` | List a package's direct dependencies |
+| `n$ used-by PACKAGE` | List what depends on a package |
+| `n$ path PACKAGE` | Print an installed package's store path |
+| `n$ config` | Show or change settings |
+| `n$` | Show help |
 
-**Using fish?** `$` is special there, so type `nqr` instead of `n$`. It is the same program,
-and works in every shell.
+**Using fish?** `$` is special there, so type `nqr` instead of `n$`
 
 ## Install
 
@@ -62,7 +57,7 @@ There is also `overlays.default`, which adds `pkgs.nixquery`.
 
 ## Use cases
 
-**Find a package**, even if you misspell it:
+**Search for a package**, with typo correction:
 
 ```console
 $ n$ search json viewer --limit 2
@@ -78,7 +73,7 @@ firefox   162.0.1   [installed]
   Web browser built from Firefox source tree
 ```
 
-**Search inside a set**, such as `emacsPackages`:
+**Search within a package set:**
 
 ```console
 $ n$ search emacsPackages.magit --limit 3
@@ -88,7 +83,7 @@ emacsPackages.magit-browse-commit   20260412.1414
 40 more; use --all or --limit N
 ```
 
-**See what is installed.** Packages you did not choose yourself are marked `automatic`:
+**List installed packages.** Those not chosen by hand are marked `automatic`:
 
 ```console
 $ n$ list 'c*'
@@ -96,7 +91,7 @@ cowsay   3.8.4
 cups     2.4.20   automatic
 ```
 
-**Find out where a command comes from**, and which copies it hides:
+**Find which package provides a command**, including hidden duplicates:
 
 ```console
 $ n$ has uptime
@@ -104,7 +99,7 @@ coreutils-full   9.12    bin/uptime
 procps           4.0.7   bin/uptime   hidden
 ```
 
-**Look before you install:**
+**Show package details:**
 
 ```console
 $ n$ info ripgrep
@@ -118,7 +113,7 @@ from          nixpkgs
 installed     yes, by hand
 ```
 
-**Find out why something is on your system:**
+**List what depends on a package:**
 
 ```console
 $ n$ used-by jq
@@ -130,7 +125,7 @@ nixos-option    26.11
 xdg-utils       1.2.1
 ```
 
-**Use a package's path in a script:**
+**Use a store path in a script:**
 
 ```console
 $ n$ path firefox
@@ -140,13 +135,13 @@ $ "$(n$ path firefox)/bin/firefox" --version
 Mozilla Firefox 162.0.1
 ```
 
-**Feed another program.** When piped, results are separated by tabs and never cut:
+**Export results.** Piped output is tab-separated and never truncated:
 
 ```console
 $ n$ list --manual | cut -f 1 > my-packages.txt
 ```
 
-**Use a configuration that is not in `/etc/nixos`:**
+**Set the location of the system configuration:**
 
 ```console
 $ n$ config --flake ~/dotfiles
