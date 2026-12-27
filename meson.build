@@ -1,0 +1,30 @@
+project('nixquery', 'c',
+  version: '0.1.0',
+  license: 'MIT',
+  meson_version: '>=1.1',
+  default_options: ['c_std=c11', 'warning_level=3', 'werror=true', 'buildtype=debugoptimized'])
+
+cc = meson.get_compiler('c')
+nix_dir = get_option('prefix') / get_option('datadir') / 'nixquery'
+add_project_arguments(
+  '-D_POSIX_C_SOURCE=200809L',
+  '-DNIXQUERY_VERSION="@0@"'.format(meson.project_version()),
+  '-DNIXQUERY_NIX_DIR="@0@"'.format(nix_dir),
+  language: 'c')
+
+deps = [
+  cc.find_library('leveldb', has_headers: 'leveldb/c.h'),
+  dependency('libcjson'),
+]
+
+lib = static_library('nixquery',
+  'src/str.c',
+  'src/store_path.c',
+  dependencies: deps)
+
+n = executable('n$', 'src/main.c', link_with: lib, dependencies: deps, install: true)
+
+foreach name : ['store_path']
+  test(name, executable('test_' + name, 'tests/test_' + name + '.c',
+    include_directories: 'src', link_with: lib, dependencies: deps))
+endforeach

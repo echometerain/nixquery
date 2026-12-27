@@ -1,0 +1,66 @@
+#include <stdlib.h>
+
+#include "store_path.h"
+#include "str.h"
+#include "test.h"
+
+#define HASH "0123456789abcdfghijklmnpqrsvwxyz"
+#define STORE "/nix/store/" HASH "-"
+
+static void check_name(const char *name, const char *pname, const char *version, const char *output) {
+  char *path = str_format(STORE "%s", name);
+  StoreName parsed = store_name_parse(path);
+  CHECK_STR(parsed.pname, pname);
+  CHECK_STR(parsed.version, version);
+  CHECK_STR(parsed.output, output);
+  store_name_free(&parsed);
+  free(path);
+}
+
+static void test_strings(void) {
+  char text[] = "a\t\tb";
+  char *rest = text;
+  CHECK_STR(str_next(&rest, '\t'), "a");
+  CHECK_STR(str_next(&rest, '\t'), "");
+  CHECK_STR(str_next(&rest, '\t'), "b");
+  CHECK(str_next(&rest, '\t') == NULL);
+
+  CHECK(str_contains("The Silver Searcher", "silver"));
+  CHECK(!str_contains("abc", "abcd"));
+  CHECK(str_contains("abc", ""));
+  CHECK(str_starts("ripgrep", "RIP"));
+  CHECK(!str_starts("rip", "ripgrep"));
+
+  StrList list = {0};
+  list_add(&list, "one");
+  list_add(&list, "two");
+  CHECK(list.count == 2 && list_has(&list, "two") && !list_has(&list, "three"));
+  list_free(&list);
+  CHECK(list.count == 0);
+}
+
+int main(void) {
+  unsetenv("NIX_STORE_DIR");
+  check_name("ripgrep-15.2.0", "ripgrep", "15.2.0", "");
+  check_name("jq-1.8.2-bin", "jq", "1.8.2", "bin");
+  check_name("python3.14-foo-1.2", "python3.14-foo", "1.2", "");
+  check_name("gtk+3-3.24.52", "gtk+3", "3.24.52", "");
+  check_name("at-spi2-core-2.62.1", "at-spi2-core", "2.62.1", "");
+  check_name("home-manager-0-unstable-2026-08-06", "home-manager", "0-unstable-2026-08-06", "");
+  check_name("texlive-2025-r78234-final-env-man", "texlive", "2025-r78234-final-env", "man");
+  check_name("nix-info", "nix-info", "", "");
+  check_name("nixos-enter", "nixos-enter", "", "");
+
+  char *root = store_path_root(STORE "ripgrep-15.2.0/bin/rg");
+  CHECK_STR(root, STORE "ripgrep-15.2.0");
+  free(root);
+  root = store_path_root(STORE "ripgrep-15.2.0");
+  CHECK_STR(root, STORE "ripgrep-15.2.0");
+  free(root);
+  CHECK(store_path_root("/usr/bin/ls") == NULL);
+  CHECK(store_path_root("/nix/store") == NULL);
+  CHECK(store_path_root("/nix/store/") == NULL);
+
+  test_strings();
+  return TEST_RESULT();
+}

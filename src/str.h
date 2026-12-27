@@ -1,0 +1,27 @@
+#ifndef STR_H
+#define STR_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Strings and lists. If memory runs out, these print an error and exit(2),
+ * so callers never check. */
+
+typedef struct {
+  char **items;
+  size_t count;
+} StrList;
+
+void *mem_resize(void *memory, size_t count, size_t size); /* NULL memory allocates */
+
+char *str_copy(const char *s);
+char *str_format(const char *format, ...);
+char *str_next(char **rest, char separator);  /* cuts the next field in place; NULL at the end */
+bool str_contains(const char *text, const char *part);  /* ignores ASCII case */
+bool str_starts(const char *text, const char *prefix);  /* ignores ASCII case */
+
+void list_add(StrList *list, const char *item);  /* copies item */
+bool list_has(const StrList *list, const char *item);
+void list_free(StrList *list);
+
+#endif
