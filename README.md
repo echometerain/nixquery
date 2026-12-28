@@ -187,6 +187,16 @@ nix develop
 meson setup build && meson test -C build
 ```
 
+To look for memory errors too:
+
+```sh
+meson test -C build --setup valgrind   # takes a few minutes; Linux only
+
+meson setup build-sanitize -Db_sanitize=address,undefined -Db_lundef=false \
+  '-Dc_args=-fno-sanitize-recover=undefined -fno-wrapv'
+meson test -C build-sanitize --print-errorlogs
+```
+
 [docs/behavior.md](docs/behavior.md) explains how `n$` decides what to show, and its limits. The
 design is described in `docs/specs`.
 

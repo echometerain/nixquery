@@ -67,6 +67,9 @@ test('commands', files('tests/commands.sh'),
   env: {'TEST_DIR': meson.current_source_dir() / 'tests'},
   timeout: 120)
 
+# meson test --setup valgrind: also finds the use of memory that was never set, which sanitizers do not.
+add_test_setup('valgrind', exe_wrapper: find_program('tests/valgrind.sh'), timeout_multiplier: 5)
+
 install_man('man/n$.1')
 datadir = get_option('datadir')
 

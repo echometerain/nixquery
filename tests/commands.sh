@@ -2,6 +2,7 @@
 # commands.sh N PACK: runs the built n$ (N) against a fake store and compares its output.
 set -u
 n=$1 pack=$2
+check=${CHECK_WITH:-} # a program to run n$ with, from valgrind.sh
 base=$(mktemp -d) && base=$(cd "$base" && pwd -P)
 trap 'rm -rf "$base"' EXIT
 "$TEST_DIR/fake-store.sh" "$base" || exit 1
@@ -37,7 +38,7 @@ t=$(printf '\t')
 
 # run ARGUMENT...: sets out, err and code
 run() {
-  "$n" "$@" > "$base/out" 2> "$base/err"
+  $check "$n" "$@" > "$base/out" 2> "$base/err"
   code=$?
   out=$(cat "$base/out") err=$(cat "$base/err")
 }
@@ -813,7 +814,7 @@ done
 if [ -c /dev/full ]; then
   for arguments in list 'path jq' --help; do
     # shellcheck disable=SC2086
-    "$n" $arguments > /dev/full 2> "$base/err"
+    $check "$n" $arguments > /dev/full 2> "$base/err"
     is "output that cannot be written: $arguments" "$?" 2
   done
 fi
