@@ -26,3 +26,15 @@ jobs:
           'n$' has 'n$'
           'n$' path nixquery
           nqr --version
+
+  # Finds leaks, wrong memory accesses and undefined behaviour, which the tests alone do not see.
+  sanitize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      # Stopping at the first error makes the test fail. It also avoids a false warning from gcc.
+      - run: >
+          nix develop -c meson setup build
+          -Db_sanitize=address,undefined -Db_lundef=false -Dc_args=-fno-sanitize-recover=undefined
+      - run: nix develop -c meson test -C build --print-errorlogs
