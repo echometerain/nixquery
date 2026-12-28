@@ -89,12 +89,15 @@ bool cache_query(const char *option, const StrList *paths, const char *name, Str
   return finish_query(&running, name, result);
 }
 
-StoreName *store_names(const StrList *paths) {
+StoreName *store_names(const StrList *paths, const Closure *closure) {
   StoreName *names = arena_alloc(paths->count, sizeof *names);
   StrList unsure = {0}, derivers = {0};
   for (size_t i = 0; i < paths->count; i++) {
     names[i] = store_name_parse(paths->items[i]);
-    if (store_name_ambiguous(paths->items[i])) list_add(&unsure, paths->items[i]);
+    if (!store_name_ambiguous(paths->items[i])) continue;
+    const StorePath *found = closure_find(closure, paths->items[i]);
+    if (found) store_name_from_deriver(found->path, found->deriver, &names[i]);
+    else list_add(&unsure, paths->items[i]);
   }
   if (unsure.count) {
     /* Fails for paths that are not in the store. Then what the names themselves say must do. */
@@ -108,6 +111,38 @@ StoreName *store_names(const StrList *paths) {
     if (strcmp(paths->items[i], unsure.items[next]) == 0)
       store_name_from_deriver(paths->items[i], derivers.items[next++], &names[i]);
   return names;
+}
+
+/* Splits paths into those that the closure has, and others. */
+static void split_paths(const Closure *closure, const StrList *paths, StrList *inside, StrList *outside) {
+  for (size_t i = 0; i < paths->count; i++)
+    list_add(closure_find(closure, paths->items[i]) ? inside : outside, paths->items[i]);
+}
+
+/* What the paths refer to. Asks nix-store about those that the closure does not have. */
+static bool find_references(const Closure *closure, const StrList *paths, StrList *result) {
+  StrList inside = {0}, outside = {0}, others = {0};
+  split_paths(closure, paths, &inside, &outside);
+  closure_references(closure, &inside, result);
+  bool succeeded = store_query("--references", &outside, &others);
+  list_sort(result);
+  StrList known = *result;
+  for (size_t i = 0; i < others.count; i++)
+    if (!list_has_sorted(&known, others.items[i])) list_add(result, others.items[i]);
+  return succeeded;
+}
+
+/* Sets sizes, one for each path. Asks nix-store about those that the closure does not have. */
+static bool find_sizes(const Closure *closure, const StrList *paths, long long *sizes) {
+  StrList inside = {0}, outside = {0}, answers = {0};
+  split_paths(closure, paths, &inside, &outside);
+  /* One answer for each, in the same order. */
+  if (!store_query("--size", &outside, &answers) || answers.count != outside.count) return false;
+  for (size_t i = 0, next = 0; i < paths->count; i++) {
+    const StorePath *found = closure_find(closure, paths->items[i]);
+    sizes[i] = found ? found->size : atoll(answers.items[next++]);
+  }
+  return true;
 }
 
 static Mark find_mark(const Known *known, Origin origin, const char *name, const char *pname) {
@@ -223,9 +258,9 @@ static void add_managed(Installed *installed, const char *path) {
 
 static bool add_references(Installed *installed, size_t first, const Known *known, Origin origin, const char *profile) {
   StrList references = {0}, manifest = read_manifest(profile);
-  bool succeeded = store_query("--references", &(StrList){(char *[]){(char *)profile}, 1}, &references);
+  bool succeeded = find_references(&installed->closure, &(StrList){(char *[]){(char *)profile}, 1}, &references);
   list_sort(&references);
-  StoreName *names = store_names(&references);
+  StoreName *names = store_names(&references, &installed->closure);
   for (size_t i = 0; succeeded && i < references.count; i++) {
     const char *path = references.items[i];
     if (strcmp(path, profile) == 0 || is_generated(path)) continue;
@@ -344,7 +379,7 @@ static bool read_wrapped(const Installed *installed, StrList *wrapped) {
   StrList paths = {0}, references = {0};
   for (size_t i = 0; i < installed->count; i++)
     for (size_t j = 0; j < installed->items[i].paths.count; j++) list_add(&paths, installed->items[i].paths.items[j]);
-  bool succeeded = store_query("--references", &paths, &references);
+  bool succeeded = find_references(&installed->closure, &paths, &references);
   StoreName *names = arena_alloc(references.count + 1, sizeof *names);
   char **plain_names = arena_alloc(references.count + 1, sizeof *plain_names);
   for (size_t i = 0; i < references.count; i++) {
@@ -352,17 +387,19 @@ static bool read_wrapped(const Installed *installed, StrList *wrapped) {
     plain_names[i] = plain_name(names[i].pname, names[i].version);
   }
   /* These are the references of all packages together, and one may need another build of what a
-   * second one wraps. So ask again for each package that seems to be a wrapper, all at once. */
+   * second one wraps. So look again for each package that seems to be a wrapper, asking all at once. */
   Running *queries = arena_alloc(installed->count + 1, sizeof *queries);
   for (size_t i = 0; i < installed->count; i++) {
     const Package *package = &installed->items[i];
     wrapped[i] = find_wrapped(installed, package, plain_name(package->pname, package->version), &references, names,
                               plain_names);
-    queries[i] = wrapped[i].count ? store_query_start("--references", &package->paths) : (Running){0};
+    bool ask = wrapped[i].count && !closure_has_all(&installed->closure, &package->paths);
+    queries[i] = ask ? store_query_start("--references", &package->paths) : (Running){0};
   }
   for (size_t i = 0; i < installed->count; i++) {
     StrList own = {0}, confirmed = {0};
-    succeeded = store_query_finish(&queries[i], &own) && succeeded;
+    if (queries[i].child) succeeded = store_query_finish(&queries[i], &own) && succeeded;
+    else if (wrapped[i].count) closure_references(&installed->closure, &installed->items[i].paths, &own);
     for (size_t j = 0; j < wrapped[i].count; j++)
       if (list_has(&own, wrapped[i].items[j])) list_add(&confirmed, wrapped[i].items[j]);
     wrapped[i] = confirmed;
@@ -371,17 +408,18 @@ static bool read_wrapped(const Installed *installed, StrList *wrapped) {
 }
 
 static bool read_sizes(Installed *installed) {
-  StrList paths = {0}, sizes = {0};
+  StrList paths = {0};
   StrList *wrapped = arena_alloc(installed->count + 1, sizeof *wrapped);
   bool succeeded = read_wrapped(installed, wrapped);
   for (size_t i = 0; i < installed->count; i++) {
     for (size_t j = 0; j < installed->items[i].paths.count; j++) list_add(&paths, installed->items[i].paths.items[j]);
     for (size_t j = 0; j < wrapped[i].count; j++) list_add(&paths, wrapped[i].items[j]);
   }
-  succeeded = succeeded && store_query("--size", &paths, &sizes) && sizes.count == paths.count; /* in the same order */
+  long long *sizes = arena_alloc(paths.count + 1, sizeof *sizes);
+  succeeded = succeeded && find_sizes(&installed->closure, &paths, sizes);
   for (size_t i = 0, next = 0; i < installed->count; i++) {
     size_t count = installed->items[i].paths.count + wrapped[i].count;
-    for (size_t j = 0; succeeded && j < count; j++) installed->items[i].size += atoll(sizes.items[next++]);
+    for (size_t j = 0; succeeded && j < count; j++) installed->items[i].size += sizes[next++];
   }
   return succeeded;
 }
@@ -418,14 +456,23 @@ static void add_if_hidden(Installed *installed, const Known *known, const char *
   }
   if (all > 0 && provided == all) {
     size_t first = installed->count;
-    StoreName *names = store_names(&paths);
+    StoreName *names = store_names(&paths, &installed->closure);
     for (size_t i = 0; i < paths.count; i++)
       add_path(installed, first, known, &(StrList){0}, origin, paths.items[i], &names[i]);
     for (size_t i = first; i < installed->count; i++) installed->items[i].hidden = true;
   }
 }
 
-Installed installed_load(const Known *known) {
+Running installed_closure_start(const Installed *installed) {
+  return installed->failed || installed->closure.known ? (Running){0} : closure_start(&installed->profiles);
+}
+
+void installed_closure_finish(Installed *installed, const Running *running) {
+  if (running->child) installed->closure = closure_finish(running);
+}
+
+/* before: from an earlier load, or NULL. */
+static Installed load(const Known *known, const Installed *before) {
   Origin from[PROFILE_COUNT];
   Installed installed = {.profiles = active_profiles(from)};
   installed.identity = join(&installed.profiles);
@@ -433,6 +480,12 @@ Installed installed_load(const Known *known) {
   if (known->packages.count && known->identity && strcmp(known->identity, installed.identity) == 0) {
     for (size_t i = 0; i < known->packages.count; i++) add_row(&installed, known->packages.items[i]);
     return installed;
+  }
+  if (before) {
+    installed.closure = before->closure;
+  } else {
+    Running running = installed_closure_start(&installed);
+    installed_closure_finish(&installed, &running);
   }
   for (size_t i = 0; i < installed.profiles.count && !installed.failed; i++) {
     const char *profile = installed.profiles.items[i];
@@ -443,6 +496,14 @@ Installed installed_load(const Known *known) {
     add_if_hidden(&installed, known, known->unused.items[i]);
   if (!installed.failed) installed.failed = !read_sizes(&installed);
   return installed;
+}
+
+Installed installed_load(const Known *known) {
+  return load(known, NULL);
+}
+
+Installed installed_reload(const Installed *installed, const Known *known) {
+  return load(known, installed);
 }
 
 const Package *installed_owner(const Installed *installed, const char *store_path) {

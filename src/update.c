@@ -285,7 +285,7 @@ void update_installed(const Config *config) {
     char *manual = current || installed.failed ? NULL : read_manual(config->flake, &installed);
     if (manual) {
       known = known_read(manual);
-      installed = installed_load(&known);
+      installed = installed_reload(&installed, &known);
       current = true;
     }
     if (current && !installed.failed) write_installed(key, &known, &installed);

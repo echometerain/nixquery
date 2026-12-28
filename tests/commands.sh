@@ -57,6 +57,28 @@ has_text() { # WHAT TEXT PART
 }
 section() { [ $failures -eq 0 ] || { echo "stopping before: $1" >&2; exit 1; }; }
 
+# same_with FAILURE ARGUMENT...: an answer from path-info that cannot be used changes nothing
+same_with() {
+  failure=$1; shift
+  run "$@"
+  expected=$out$err$code
+  export STUB_FAIL=$failure
+  run "$@"
+  unset STUB_FAIL
+  is "$*: the same with STUB_FAIL=$failure" "$out$err$code" "$expected"
+}
+
+# same_rebuild FAILURE: the same for the list of installed packages
+same_rebuild() {
+  rm "$installed"; run list
+  expected=$out$err$(cat "$installed")
+  rm "$installed"
+  export STUB_FAIL=$1
+  run list
+  unset STUB_FAIL
+  is "list, read again: the same with STUB_FAIL=$1" "$out$err$(cat "$installed")" "$expected"
+}
+
 section "path and has with nothing cached"
 run path jq
 is "path with nothing cached" "$out" "$NIX_STORE_DIR/${hash}10-jq-1.8.2-bin"
@@ -203,10 +225,19 @@ run_list
 has_text "list: tells Nix what is in the profiles" "$(cat "$STUB_LOG")" "
 ripgrep-15.2.0
 "
+is "list: asks about the store once, although it reads the profiles twice" "$(grep -c 'path-info' "$STUB_LOG")" 1
+is "list: asks nix-store only about hidden packages" \
+  "$(grep '^nix-store' "$STUB_LOG" | grep -vE 'busybox|unlinked|no-commands|firefox-150')" ""
+: > "$STUB_LOG"
+run list --deps openssl
+is "list --deps: asks about the store once" "$(grep -cE '^nix(-store)? ' "$STUB_LOG")" 1
 rm "$installed"; : > "$STUB_LOG"
 unset STUB_LOG
 run_list
 is "list: hidden packages are found again" "$out" "$listed"
+same_rebuild path-info
+same_rebuild path-info-partial
+same_with path-info list --deps
 
 section "path"
 run path jq
@@ -535,6 +566,8 @@ export STUB_LOG=$base/log
 : > "$STUB_LOG"
 run info ripgrep
 is "info: no store path is worked out" "$(grep -c -- '--argstr paths' "$STUB_LOG")" 0
+is "info: asks about the store once" "$(grep -cE '^nix(-store)? ' "$STUB_LOG")" 1
+has_text "info: names the JSON format" "$(cat "$STUB_LOG")" "path-info --json --json-format 2 --recursive $NIX_STORE_DIR/"
 : > "$STUB_LOG"
 run info rg-alias
 has_text "info: installed under another attribute" "$out" "installed${t}yes, manual"
@@ -701,6 +734,17 @@ run deps-on nosuch
 is "deps-on: unknown" "$out$code" 1
 is "deps-on: unknown, message" "$err" 'n$: nothing installed contains "nosuch"'
 
+section "an older Nix without path-info --json-format"
+export STUB_LOG=$base/log STUB_FAIL=path-info
+: > "$STUB_LOG"
+run info ripgrep
+has_text "older Nix: asks nix-store instead" "$(cat "$STUB_LOG")" "nix-store -q --requisites"
+unset STUB_LOG STUB_FAIL
+for name in curl firefox openssl hello busybox nosuch; do same_with path-info info "$name"; done
+same_with path-info deps-on openssl
+same_with path-info-format info curl
+same_with path-info-partial info curl
+
 section "outputs with unusual names"
 rm "$cache/installed.tsv"
 NIXQUERY_PROFILES="::$base/profiles/outputs"
@@ -709,6 +753,8 @@ is "outputs: list" "$(printf '%s' "$out" | cut -f 1,2,4)" "bind${t}9.20${t}14784
 bind${t}9.20-wrapped${t}77594624
 help${t}${t}160432128
 scripts${t}${t}152043520"
+same_rebuild path-info
+same_with path-info list --deps bind
 run path bind
 is "outputs: path, the one with bin" "$out" "$NIX_STORE_DIR/${hash}70-bind-9.20-host"
 run path bind --output host
@@ -721,6 +767,8 @@ run deps bind
 is "outputs: they are not dependencies" "$out$code" 1
 run deps-on bind
 is "outputs: deps-on" "$out" "bind${t}9.20-wrapped${t}profile${t}"
+same_with path-info deps-on bind
+same_with path-info info bind
 run list --deps bind
 is "outputs: list --deps" "$(printf '%s' "$out" | cut -f 1-3)" "bind${t}9.20${t}manual
 bind${t}9.20-wrapped${t}manual"
@@ -738,6 +786,7 @@ is "wrappers: the size includes the unwrapped package" "$(printf '%s' "$out" | c
 cc-wrapper${t}3.0${t}116391936
 office${t}1.0-wrapped${t}160432128
 other${t}1.0${t}59768832"
+same_rebuild path-info
 rm "$cache/installed.tsv"
 NIXQUERY_PROFILES=$system_and_user
 run_list > /dev/null

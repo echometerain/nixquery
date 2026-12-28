@@ -30,20 +30,25 @@ static void explain_unknown_marks(const App *app) {
   else ui_error("%s: %s could not be read, or does not cover this computer", problem, app->config.flake);
 }
 
-static bool add_dependencies(Rows *rows, const Installed *installed, const char *pattern) {
-  StrList closure = {0}, chosen = {0}, sizes = {0};
-  bool succeeded = store_query("--requisites", &installed->profiles, &closure);
-  for (size_t i = 0; i < closure.count; i++) {
-    const char *path = closure.items[i];
+static bool add_dependencies(Rows *rows, Installed *installed, const char *pattern) {
+  StrList paths = {0}, chosen = {0}, sizes = {0};
+  Running running = installed_closure_start(installed);
+  installed_closure_finish(installed, &running);
+  const Closure *closure = &installed->closure;
+  bool succeeded = closure->known || store_query("--requisites", &installed->profiles, &paths);
+  for (size_t i = 0; i < closure->count; i++) list_add(&paths, closure->items[i].path);
+  for (size_t i = 0; i < paths.count; i++) {
+    const char *path = paths.items[i];
     if (is_part_of_profile(installed, path) || installed_owner(installed, path)) continue;
     StoreName name = store_name_parse(path);
     if (!pattern || match_pattern(name.pname, pattern)) list_add(&chosen, path);
   }
-  Running size_query = store_query_start("--size", &chosen);
-  StoreName *names = store_names(&chosen); /* meanwhile */
+  Running size_query = closure->known ? (Running){0} : store_query_start("--size", &chosen);
+  StoreName *names = store_names(&chosen, closure); /* meanwhile */
   succeeded = store_query_finish(&size_query, &sizes) && succeeded;
-  for (size_t i = 0; succeeded && i < chosen.count && i < sizes.count; i++)
-    rows_add(rows, names[i].pname, names[i].version, DEPENDENCY)->size = atoll(sizes.items[i]);
+  for (size_t i = 0; succeeded && i < chosen.count && (closure->known || i < sizes.count); i++)
+    rows_add(rows, names[i].pname, names[i].version, DEPENDENCY)->size =
+      closure->known ? closure_find(closure, chosen.items[i])->size : atoll(sizes.items[i]);
   return succeeded;
 }
 

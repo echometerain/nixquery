@@ -75,7 +75,7 @@ lose them. Relative paths are stored as absolute ones. A value is checked with
 manually installed. On a terminal, manually installed packages are marked `*`; when piped, the
 third column is `manual` or `automatic`.
 Outputs of one package (`jq-bin`, `jq-man`) are merged into one line. Outputs with unusual names
-(`bind-9.20.31-host`) are recognised with `nix-store -q --deriver`, which is asked only about names
+(`bind-9.20.31-host`) are recognised by the derivation that made them, which is looked at only for names
 that may end with one.
 
 ```
@@ -240,7 +240,14 @@ that.
 `info` prints name, version, description, homepage, licence, main command, where
 it comes from (nixpkgs or a flake input), whether it is installed, and manually,
 and the installed version if it differs. It asks Nix directly (about 0.2 s), so
-this data is not stored. Meanwhile it asks what the profiles need, for `dependents`.
+this data is not stored.
+
+Meanwhile one `nix path-info --json --recursive` reads the references, size and deriver of everything
+the profiles need. `dependents`, `depends on` and `with dependencies` are worked out from that, because
+a `nix-store` for each question takes longer in all: `info firefox` took 0.5 s instead of 0.26 s. It asks for `--json-format 2`, as the
+default layout may change. If the answer cannot be used, for example because Nix is older than 2.33,
+`nix-store` is asked instead, with several questions at the same time. It is also asked about hidden
+packages, which no profile needs. `deps-on` works the same way.
 
 An installed package is recognised by its attribute. Its store path is worked out only if an
 installed package has the same name and version but another attribute (`utillinux` for
@@ -396,7 +403,10 @@ Each one that exists is used, in this order. Duplicate targets are skipped.
 | `~/.nix-profile`, `~/.local/state/nix/profile` | everywhere | yes, except Home Manager's packages: see "Manual packages" |
 | `/nix/var/nix/profiles/default` | everywhere | no |
 
-`nix-store -q --references` on the resolved profile gives its packages. A
+The references of the resolved profile are its packages. They come from the same `nix path-info` as
+for `info`, or from `nix-store` if that fails. After a rebuild the profiles are read twice, before and
+after the configuration is evaluated, but Nix is asked only once. Hidden packages are in no profile, so
+`nix-store` is always asked about them. `list --deps` uses one `nix path-info` too. A
 reference named `home-manager-path` is a bundle, so it is replaced by its own
 references. Generated entries such as `env-manifest.nix` are ignored.
 
@@ -541,6 +551,7 @@ prefer clear code to clever code. The code is in `src`, and its headers are in `
 | `known.c` | Reads the file of installed packages |
 | `cache.c` | Reads and writes the files and their keys |
 | `profiles.c` | Finds profiles and reads what is installed |
+| `closure.c` | Reads everything the profiles need, with one question to Nix |
 | `store_path.c` | Splits store paths into pname, version and output |
 | `match.c` | Search matching, typo distance and ranking |
 | `config.c` | Reads and writes the settings file |
