@@ -46,6 +46,11 @@ lib = static_library('nixquery',
   'src/remote.c',
   'src/profiles.c',
   'src/update.c',
+  'src/rows.c',
+  'src/providers.c',
+  'src/shared.c',
+  'src/search.c',
+  'src/info.c',
   'src/commands.c',
   dependencies: deps)
 

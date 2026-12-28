@@ -528,7 +528,12 @@ C11, warnings as errors in development, no global mutable state. Aim for about
 | File | Purpose |
 |---|---|
 | `main.c` | Argument parsing and the command table |
-| `commands.c` | One function per command |
+| `commands.c` | The commands `list`, `path`, `has` and `config` |
+| `search.c` | The command `search`, and similar names |
+| `info.c` | The commands `info`, `deps` and `deps-on` |
+| `shared.c` | What all commands need: reading options, loading packages |
+| `rows.c` | Merges and prints rows of name, version and mark |
+| `providers.c` | Finds which package a command or desktop entry comes from |
 | `update.c` | Decides when the files are out of date, and makes them |
 | `remote.c` | Finds and downloads the published package list |
 | `packages.c` | Reads the package list, and finds installed packages in it |
