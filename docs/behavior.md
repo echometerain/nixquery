@@ -163,7 +163,9 @@ example, `perlPackages.URI` gets the mark, but `perl5Packages.URI`, the same pac
 - Wrappers are also looked up under shorter names: `gcc-wrapper` as `gcc` or `gcc14`.
 - The set stays empty if the attribute is named differently (`texinfo-interactive` is
   `texinfoInteractive`), and for packages from other flake inputs.
-- **Size** is that of the package's own installed outputs, without its dependencies.
+- **Size** is that of the package's own installed outputs, without its dependencies. For a
+  wrapper, such as `firefox` or `libreoffice`, it includes the unwrapped package, unless that is
+  installed itself. `list --deps` also has the unwrapped package in a row of its own.
 
 ## Dependencies in `info`
 

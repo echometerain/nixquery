@@ -85,8 +85,8 @@ cups        2.4.20        8.9 MiB    pkgs   system
 ripgrep     15.2.0    *   6.7 MiB    pkgs   system
 ```
 
-The next columns are the size of the package itself (all its installed outputs, without what
-it needs), its package set, and its source: a flake input other than nixpkgs, else `system`,
+The next columns are the size of the package itself (all its installed outputs, and the
+unwrapped package if it is a wrapper, without what else it needs), its package set, and its source: a flake input other than nixpkgs, else `system`,
 `home-manager`, `profile` or `default`. Set and source are empty if unknown, as for
 dependencies. The last column is `hidden` for a completely hidden package.
 
@@ -253,7 +253,7 @@ For an installed package it also prints:
 | `binaries`, `desktop entries` | the files it exposes; `hidden binaries` and `hidden desktop entries` if another package's copy is used |
 | `version in use`, `hidden version`, `other version` | other installed versions: one that provides the files instead, one with files that another package provides, or neither |
 | `path` | the store path of each installed output |
-| `size`, `with dependencies` | of its own outputs, and of everything it needs |
+| `size`, `with dependencies` | of its own outputs and what they wrap, and of everything it needs |
 | `depends on` | as `deps` |
 
 `build dependencies` are the packages that nixpkgs declares for building it (`nativeBuildInputs`,

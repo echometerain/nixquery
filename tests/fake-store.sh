@@ -110,7 +110,26 @@ refs 77 help 77 help 76 help
 package 8 user-environment
 refs 8 user-environment 70 bind-9.20-host 71 bind-9.20-man 72 scripts-extra 73 scripts 74 bind-9.20-wrapped 77 help
 
+# A profile with wrappers, named in each of the usual ways, and a package that needs another build of cc
+package 50 office-1.0-wrapped bin/office
+package 51 office-1.0 bin/office
+package 52 office-1.0-lib lib/office
+package 53 browser-2.0 bin/browser
+package 54 browser-unwrapped-2.0 bin/browser
+package 55 cc-wrapper-3.0 bin/cc
+package 56 cc-3.0 bin/cc
+package 57 other-1.0 bin/other
+package 58 cc-3.0 bin/cc
+package 59 other-1.0-lib lib/other
+refs 50 office-1.0-wrapped 50 office-1.0-wrapped 51 office-1.0 52 office-1.0-lib 17 openssl-3.5.1
+refs 53 browser-2.0 54 browser-unwrapped-2.0
+refs 55 cc-wrapper-3.0 56 cc-3.0
+refs 57 other-1.0 58 cc-3.0 59 other-1.0-lib
+package 9 user-environment
+refs 9 user-environment 50 office-1.0-wrapped 53 browser-2.0 55 cc-wrapper-3.0 57 other-1.0
+
 mkdir -p "$base/profiles"
+ln -s "$(path 9 user-environment)" "$base/profiles/wrappers"
 ln -s "$(path 8 user-environment)" "$base/profiles/outputs"
 ln -s "$(path 1 system-path)" "$base/profiles/system"
 ln -s "$(path 2 user-environment)" "$base/profiles/user"

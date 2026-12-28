@@ -706,7 +706,7 @@ NIXQUERY_PROFILES="::$base/profiles/outputs"
 run list
 is "outputs: list" "$(printf '%s' "$out" | cut -f 1,2,4)" "bind${t}9.20${t}147849216
 bind${t}9.20-wrapped${t}77594624
-help${t}${t}80740352
+help${t}${t}160432128
 scripts${t}${t}152043520"
 run path bind
 is "outputs: path, the one with bin" "$out" "$NIX_STORE_DIR/${hash}70-bind-9.20-host"
@@ -725,6 +725,18 @@ is "outputs: list --deps" "$(printf '%s' "$out" | cut -f 1-3)" "bind${t}9.20${t}
 bind${t}9.20-wrapped${t}manual"
 run deps help
 is "outputs: another path of the same name" "$out" "help${t}${t}${t}"
+rm "$cache/installed.tsv"
+NIXQUERY_PROFILES=$system_and_user
+run_list > /dev/null
+
+section "wrappers"
+rm "$cache/installed.tsv"
+NIXQUERY_PROFILES="::$base/profiles/wrappers"
+run list
+is "wrappers: the size includes the unwrapped package" "$(printf '%s' "$out" | cut -f 1,2,4)" "browser${t}2.0${t}112197632
+cc-wrapper${t}3.0${t}116391936
+office${t}1.0-wrapped${t}160432128
+other${t}1.0${t}59768832"
 rm "$cache/installed.tsv"
 NIXQUERY_PROFILES=$system_and_user
 run_list > /dev/null

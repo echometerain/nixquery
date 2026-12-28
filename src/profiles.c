@@ -358,13 +358,87 @@ static void add_row(Installed *installed, const char *row) {
   free(copy);
 }
 
-static bool read_sizes(Installed *installed) {
-  StrList paths = {0}, sizes = {0};
+/* The name and version without what tells a wrapper from what it wraps: "firefox-162.0" for
+ * "firefox-unwrapped-162.0", "gcc-14.4" for "gcc-wrapper-14.4". */
+static char *plain_name(const char *pname, const char *version) {
+  static const char *const markers[] = {"-unwrapped", "-wrapped", "-wrapper"};
+  char *name = str_format("%s%s%s", pname, *version ? "-" : "", version);
+  for (size_t i = 0; i < sizeof markers / sizeof *markers; i++) {
+    size_t length = strlen(markers[i]);
+    for (char *found = name; (found = strstr(found, markers[i]));) {
+      if (found[length] == '-' || !found[length]) memmove(found, found + length, strlen(found + length) + 1);
+      else found += length;
+    }
+  }
+  return name;
+}
+
+/* Those of the references that package, called plain, wraps if it refers to them. */
+static StrList find_wrapped(const Installed *installed, const Package *package, const char *plain,
+                            const StrList *references, const StoreName *names, char *const *plain_names) {
+  StrList wrapped = {0};
+  for (size_t i = 0; i < references->count; i++)
+    if (strcmp(plain_names[i], plain) == 0 && !is_other_output(package, &names[i]) &&
+        !installed_owner(installed, references->items[i]))
+      list_add(&wrapped, references->items[i]);
+  return wrapped;
+}
+
+/* Sets wrapped, one list for each package, to the store paths that it is only a wrapper of. */
+static bool read_wrapped(const Installed *installed, StrList *wrapped) {
+  StrList paths = {0}, references = {0};
   for (size_t i = 0; i < installed->count; i++)
     for (size_t j = 0; j < installed->items[i].paths.count; j++) list_add(&paths, installed->items[i].paths.items[j]);
-  bool succeeded = store_query("--size", &paths, &sizes) && sizes.count == paths.count; /* in the same order */
-  for (size_t i = 0, next = 0; succeeded && i < installed->count; i++)
-    for (size_t j = 0; j < installed->items[i].paths.count; j++) installed->items[i].size += atoll(sizes.items[next++]);
+  bool succeeded = store_query("--references", &paths, &references);
+  StoreName *names = mem_resize(NULL, references.count + 1, sizeof *names);
+  char **plain_names = mem_resize(NULL, references.count + 1, sizeof *plain_names);
+  for (size_t i = 0; i < references.count; i++) {
+    names[i] = store_name_parse(references.items[i]);
+    plain_names[i] = plain_name(names[i].pname, names[i].version);
+  }
+  /* These are the references of all packages together, and one may need another build of what a
+   * second one wraps. So ask again for each package that seems to be a wrapper, all at once. */
+  Running *queries = mem_resize(NULL, installed->count + 1, sizeof *queries);
+  for (size_t i = 0; i < installed->count; i++) {
+    const Package *package = &installed->items[i];
+    char *plain = plain_name(package->pname, package->version);
+    wrapped[i] = find_wrapped(installed, package, plain, &references, names, plain_names);
+    queries[i] = wrapped[i].count ? store_query_start("--references", &package->paths) : (Running){0};
+    free(plain);
+  }
+  for (size_t i = 0; i < installed->count; i++) {
+    StrList own = {0}, confirmed = {0};
+    succeeded = store_query_finish(&queries[i], &own) && succeeded;
+    for (size_t j = 0; j < wrapped[i].count; j++)
+      if (list_has(&own, wrapped[i].items[j])) list_add(&confirmed, wrapped[i].items[j]);
+    list_free(&own);
+    list_free(&wrapped[i]);
+    wrapped[i] = confirmed;
+  }
+  free(queries);
+  for (size_t i = 0; i < references.count; i++) free(plain_names[i]);
+  free(plain_names);
+  store_names_free(names, references.count);
+  list_free(&paths);
+  list_free(&references);
+  return succeeded;
+}
+
+static bool read_sizes(Installed *installed) {
+  StrList paths = {0}, sizes = {0};
+  StrList *wrapped = mem_resize(NULL, installed->count + 1, sizeof *wrapped);
+  bool succeeded = read_wrapped(installed, wrapped);
+  for (size_t i = 0; i < installed->count; i++) {
+    for (size_t j = 0; j < installed->items[i].paths.count; j++) list_add(&paths, installed->items[i].paths.items[j]);
+    for (size_t j = 0; j < wrapped[i].count; j++) list_add(&paths, wrapped[i].items[j]);
+  }
+  succeeded = succeeded && store_query("--size", &paths, &sizes) && sizes.count == paths.count; /* in the same order */
+  for (size_t i = 0, next = 0; i < installed->count; i++) {
+    size_t count = installed->items[i].paths.count + wrapped[i].count;
+    for (size_t j = 0; succeeded && j < count; j++) installed->items[i].size += atoll(sizes.items[next++]);
+    list_free(&wrapped[i]);
+  }
+  free(wrapped);
   list_free(&paths);
   list_free(&sizes);
   return succeeded;
