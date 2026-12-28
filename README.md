@@ -162,7 +162,7 @@ nix profile install github:echometerain/nixquery
 ```
 
 Or use the module for NixOS or Home Manager. It also updates the list of installed packages
-after every rebuild, so that `n$ list` is always instant. Add the input to your flake:
+after every rebuild so `n$ list` is always instant. Add the input to your flake:
 
 ```nix
 inputs.nixquery.url = "github:echometerain/nixquery";
@@ -187,7 +187,7 @@ nix develop
 meson setup build && meson test -C build
 ```
 
-To look for memory errors too:
+Look for memory errors:
 
 ```sh
 meson test -C build --setup valgrind   # takes a few minutes; Linux only
@@ -197,7 +197,7 @@ meson setup build-sanitize -Db_sanitize=address,undefined -Db_lundef=false \
 meson test -C build-sanitize --print-errorlogs
 ```
 
-The tests above use a fake Nix. To test with the real one, which needs the network:
+The tests above use a fake Nix. To test with the real one (needs network access):
 
 ```sh
 nix build && tests/real.sh "$PWD/result/bin/nqr"
