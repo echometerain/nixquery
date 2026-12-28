@@ -26,10 +26,9 @@ static void add_entry(PackageList *list, char *row) {
 PackageList packages_load(const Config *config) {
   PackageList list = {.text = cache_rows(PACKAGES_FILE)};
   if (!list.text) return list;
-  char *key = cache_key(INPUTS_FILE), *rest = key;
-  const char *flake = key ? str_next(&rest, '\t') : NULL;
+  char *rest = cache_key(INPUTS_FILE);
+  const char *flake = rest ? str_next(&rest, '\t') : NULL;
   if (flake && strcmp(flake, config->flake) == 0) list.input_text = cache_rows(INPUTS_FILE);
-  free(key);
 
   size_t lines = count_lines(list.text) + count_lines(list.input_text);
   list.items = mem_resize(NULL, lines + 2, sizeof *list.items);
@@ -52,8 +51,6 @@ void packages_free(PackageList *list) {
   free(list->items);
   free(list->text);
   free(list->input_text);
-  list_free(&list->input_paths);
-  list_free(&list->input_attributes);
   *list = (PackageList){0};
 }
 
@@ -169,7 +166,7 @@ static const char *input_attribute(const PackageList *list, const Package *packa
 }
 
 void packages_match(const PackageList *list, Installed *installed) {
-  Naming *namings = mem_resize(NULL, 2 * installed->count, sizeof *namings);
+  Naming *namings = arena_alloc(2 * installed->count, sizeof *namings);
   size_t count = 0;
   for (size_t i = 0; i < installed->count; i++) {
     Package *package = &installed->items[i];
@@ -189,5 +186,4 @@ void packages_match(const PackageList *list, Installed *installed) {
     const char *exact = input_attribute(list, package), *attribute = exact ? exact : namings[i].attribute;
     if (attribute && !package->attribute) package->attribute = str_copy(attribute);
   }
-  free(namings);
 }

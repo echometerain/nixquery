@@ -52,9 +52,7 @@ StoreName store_name_parse(const char *path) {
 
 bool store_name_ambiguous(const char *path) {
   StoreName name = store_name_parse(path);
-  bool ambiguous = !*name.output && strchr(*name.version ? name.version : name.pname, '-');
-  store_name_free(&name);
-  return ambiguous;
+  return !*name.output && strchr(*name.version ? name.version : name.pname, '-');
 }
 
 bool store_name_from_deriver(const char *path, const char *deriver, StoreName *name) {
@@ -66,13 +64,11 @@ bool store_name_from_deriver(const char *path, const char *deriver, StoreName *n
   if (found) made[length -= strlen(suffix)] = '\0';
   found = found && strncmp(base, made, length) == 0 && base[length] == '-' && base[length + 1];
   if (found) {
-    store_name_free(name);
     char *version = find_version(made);
     if (version) *version++ = '\0';
     *name = (StoreName){
-      .pname = str_copy(made), .version = str_copy(version ? version : ""), .output = str_copy(base + length + 1)};
+      .pname = made, .version = str_copy(version ? version : ""), .output = str_copy(base + length + 1)};
   }
-  free(made);
   return found;
 }
 
@@ -80,12 +76,6 @@ const char *store_output(const char *path, const char *pname, const char *versio
   const char *rest = base_name(path) + strlen(pname);
   if (*version) rest += 1 + strlen(version);
   return *rest == '-' ? rest + 1 : "";
-}
-
-void store_name_free(StoreName *name) {
-  free(name->pname);
-  free(name->version);
-  free(name->output);
 }
 
 const char *store_dir(void) {

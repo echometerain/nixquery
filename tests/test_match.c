@@ -17,9 +17,7 @@ static Rank rank(const char *first, const char *second, const Entry *entry) {
   StrList words = {0};
   list_add(&words, first);
   if (second) list_add(&words, second);
-  Rank result = match_entry(entry, &words);
-  list_free(&words);
-  return result;
+  return match_entry(entry, &words);
 }
 
 int main(void) {

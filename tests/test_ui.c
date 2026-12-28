@@ -8,7 +8,6 @@
 static void check_cut(const char *text, int width, const char *expected) {
   char *cut = ui_cut(text, width);
   CHECK_STR(cut, expected);
-  free(cut);
 }
 
 /* Prints a table into a file in place of stdout and compares it. */
@@ -59,7 +58,6 @@ static void check_spinner(long age, const char *expected) {
 static void check_size(long long bytes, const char *expected) {
   char *size = ui_size(bytes);
   CHECK_STR(size, expected);
-  free(size);
 }
 
 int main(void) {
@@ -67,8 +65,6 @@ int main(void) {
   CHECK_STR(dimmed, "\033[2m1.0\033[0m");
   CHECK_STR(plain, "1.0");
   CHECK(ui_width(dimmed) == 3 && ui_width("naïve") == 5);
-  free(dimmed);
-  free(plain);
 
   check_size(0, "0 B");
   check_size(1023, "1023 B");

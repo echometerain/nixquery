@@ -23,6 +23,5 @@ Known known_load(const Config *config);
  * a name with or without version, and each source is "key<TAB>input<TAB>set". */
 const char *source_find(const StrList *sources, const char *key);
 void source_add(StrList *sources, const char *key, const char *input, const char *set);
-void known_free(Known *known);
 
 #endif

@@ -18,7 +18,6 @@ bool store_name_from_deriver(const char *path, const char *deriver, StoreName *n
 
 /* The output that a path of the package with this pname and version is; "" for the main one. */
 const char *store_output(const char *path, const char *pname, const char *version);
-void store_name_free(StoreName *name);
 
 const char *store_dir(void); /* $NIX_STORE_DIR or /nix/store */
 

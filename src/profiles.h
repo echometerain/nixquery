@@ -39,7 +39,6 @@ char *profiles_identity(void);
 /* Reads the profiles, or what is known about them if they have not changed since. */
 Installed installed_load(const Known *known);
 void installed_rows(const Installed *installed, Buffer *rows); /* for the cache */
-void installed_free(Installed *installed);
 
 /* The best match for an attribute or pname. others gets the store paths passed
  * over, and may be NULL. */
@@ -51,9 +50,8 @@ const Package *installed_owner(const Installed *installed, const char *store_pat
 /* Whether a store path is a profile, or something Nix generated for one, and not a package. */
 bool is_part_of_profile(const Installed *installed, const char *path);
 
-/* The parts of the names of store paths, with outputs of any name. Free it with store_names_free. */
+/* The parts of the names of store paths, with outputs of any name. */
 StoreName *store_names(const StrList *paths);
-void store_names_free(StoreName *names, size_t count);
 
 /* nix-store -q OPTION PATHS. Prints an error and returns false on failure. */
 bool store_query(const char *option, const StrList *paths, StrList *result);

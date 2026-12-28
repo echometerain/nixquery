@@ -17,10 +17,7 @@
 #define MADE_BY "nixquery " NIXQUERY_VERSION " " NIXQUERY_COMMIT "\t"
 
 static char *cache_path(const char *name) {
-  char *folder = user_folder("XDG_CACHE_HOME", ".cache");
-  char *path = str_format("%s/nixquery/%s", folder, name);
-  free(folder);
-  return path;
+  return str_format("%s/nixquery/%s", user_folder("XDG_CACHE_HOME", ".cache"), name);
 }
 
 /* Opens a file and reads its key. NULL if there is none. Deletes one from another nixquery. */
@@ -38,7 +35,6 @@ static FILE *open_cache(const char *name, char **key) {
     unlink(path);
   }
   free(line);
-  free(path);
   return file;
 }
 
@@ -52,7 +48,6 @@ char *cache_key(const char *name) {
 char *cache_rows(const char *name) {
   char *key = NULL;
   FILE *file = open_cache(name, &key);
-  free(key);
   if (!file) return NULL;
   Buffer rows = {0};
   char chunk[65536];
@@ -62,11 +57,8 @@ char *cache_rows(const char *name) {
 }
 
 long cache_age(const char *name) {
-  char *path = cache_path(name);
   struct stat info;
-  bool found = stat(path, &info) == 0;
-  free(path);
-  if (!found) return -1;
+  if (stat(cache_path(name), &info) != 0) return -1;
   long age = (long)((time(NULL) - info.st_mtime) / (24 * 60 * 60));
   return age > 0 ? age : 0;
 }
@@ -87,7 +79,5 @@ bool cache_write(const char *name, const char *key, const char *rows) {
     ui_error("cannot write %s: %s", path, strerror(errno));
     unlink(new_path);
   }
-  free(new_path);
-  free(path);
   return written;
 }

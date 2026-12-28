@@ -9,7 +9,6 @@
 static void check_absolute(const char *flake, const char *expected) {
   char *actual = config_absolute(flake);
   CHECK_STR(actual, expected);
-  free(actual);
 }
 
 int main(void) {
@@ -22,11 +21,9 @@ int main(void) {
   char *folder = user_folder("XDG_CONFIG_HOME", ".config");
   char *expected = str_format("%s/.config", base);
   CHECK_STR(folder, expected);
-  free(folder);
   setenv("XDG_CONFIG_HOME", "/elsewhere", 1);
   folder = user_folder("XDG_CONFIG_HOME", ".config");
   CHECK_STR(folder, "/elsewhere");
-  free(folder);
   unsetenv("XDG_CONFIG_HOME");
 
   /* No file: the defaults. */
@@ -39,13 +36,11 @@ int main(void) {
   CHECK_STR(config.nixpkgs, "nixpkgs");
   CHECK_STR(config.flake, first ? first : "");
   CHECK(config.flake_is_default && config.nixpkgs_is_default);
-  config_free(&config);
 
   CHECK(folder_create(home_flake) && folder_create(home_flake));
   fclose(fopen(flake_file, "w"));
   config = config_load();
   CHECK_STR(config.flake, first ? first : home_flake);
-  config_free(&config);
 
   Config saved = {.flake = "/x?dir=a=b", .nixpkgs = "nixpkgs", .nixpkgs_is_default = true};
   CHECK(config_save(&saved));
@@ -53,7 +48,6 @@ int main(void) {
   CHECK_STR(config.flake, "/x?dir=a=b");
   CHECK_STR(config.nixpkgs, "nixpkgs");
   CHECK(!config.flake_is_default && config.nixpkgs_is_default);
-  config_free(&config);
 
   CHECK(chdir(home_flake) == 0);
   check_absolute(".", home_flake);
@@ -71,11 +65,6 @@ int main(void) {
   CHECK(chdir("/") == 0);
   char *command = str_format("rm -r '%s'", base);
   CHECK(system(command) == 0);
-  free(command);
-  free(under_home);
-  free(flake_file);
-  free(home_flake);
-  free(expected);
   free(base);
   return TEST_RESULT();
 }

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "commands.h"
+#include "str.h"
 
 typedef int Function(const App *app, int argc, char **argv);
 
@@ -67,6 +68,6 @@ int main(int argc, char **argv) {
   }
   App app = {.ui = ui_start(), .config = config_load()};
   int code = command->function(&app, argc - 1, argv + 1);
-  config_free(&app.config);
+  arena_free();
   return finish(code);
 }

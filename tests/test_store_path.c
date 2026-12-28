@@ -13,8 +13,6 @@ static void check_name(const char *name, const char *pname, const char *version,
   CHECK_STR(parsed.pname, pname);
   CHECK_STR(parsed.version, version);
   CHECK_STR(parsed.output, output);
-  store_name_free(&parsed);
-  free(path);
 }
 
 static void test_strings(void) {
@@ -39,9 +37,12 @@ static void test_strings(void) {
   list_sort(&list);
   CHECK_STR(list.items[0], "a");
   CHECK(list_has_sorted(&list, "two") && !list_has_sorted(&list, "three"));
-  list_free(&list);
-  CHECK(!list_has_sorted(&list, "two"));
-  CHECK(list.count == 0);
+  CHECK(!list_has_sorted(&(StrList){0}, "two"));
+
+  /* A list keeps its items when it grows. */
+  StrList numbers = {0};
+  for (int i = 0; i < 100; i++) list_add(&numbers, str_format("%d", i));
+  for (int i = 0; i < 100; i++) CHECK_STR(numbers.items[i], str_format("%d", i));
 }
 
 static void check_deriver(const char *path, const char *deriver, const char *pname, const char *version, const char *output) {
@@ -50,7 +51,6 @@ static void check_deriver(const char *path, const char *deriver, const char *pna
   CHECK_STR(name.pname, pname);
   CHECK_STR(name.version, version);
   CHECK_STR(name.output, output);
-  store_name_free(&name);
 }
 
 int main(void) {
@@ -79,10 +79,8 @@ int main(void) {
 
   char *root = store_path_root(STORE "ripgrep-15.2.0/bin/rg");
   CHECK_STR(root, STORE "ripgrep-15.2.0");
-  free(root);
   root = store_path_root(STORE "ripgrep-15.2.0");
   CHECK_STR(root, STORE "ripgrep-15.2.0");
-  free(root);
   CHECK(store_path_root("/usr/bin/ls") == NULL);
   CHECK(store_path_root("/nix/store") == NULL);
   CHECK(store_path_root("/nix/store/") == NULL);

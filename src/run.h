@@ -8,7 +8,7 @@
 
 typedef struct {
   int status; /* exit status; 127: program not found */
-  char *out, *error;
+  char *out, *error; /* can be large: free them with run_result_free */
 } RunResult;
 
 /* Follows a program while it runs. Either function may be NULL. */

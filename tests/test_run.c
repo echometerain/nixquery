@@ -53,19 +53,16 @@ int main(void) {
   CHECK(r.status == 127);
   char *message = run_nix_error(&r);
   CHECK_STR(message, "Nix was not found; is it installed and on your PATH?");
-  free(message);
   run_result_free(&r);
 
   r = shell("printf 'error: first\\nerror:\\n  … while x\\n  error: the cause\\n' >&2; exit 1");
   message = run_nix_error(&r);
   CHECK_STR(message, "the cause");
-  free(message);
   run_result_free(&r);
 
   setenv("PATH", "/nonexistent", 1);
   char *error = NULL;
   CHECK(run_nix_file("info.nix", NULL, 0, &error) == NULL);
   CHECK_STR(error, "Nix was not found; is it installed and on your PATH?");
-  free(error);
   return TEST_RESULT();
 }

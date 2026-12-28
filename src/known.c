@@ -6,9 +6,7 @@
 #include "cache.h"
 
 void source_add(StrList *sources, const char *key, const char *input, const char *set) {
-  char *source = str_format("%s\t%s\t%s", key, input, set);
-  list_add(sources, source);
-  free(source);
+  list_add(sources, str_format("%s\t%s\t%s", key, input, set));
 }
 
 const char *source_find(const StrList *sources, const char *key) {
@@ -27,10 +25,9 @@ const char *source_find(const StrList *sources, const char *key) {
 /* The sources in an "origin, mark, input, set, size, pname, version, hidden, store path..." row, which
  * are still right after a change to another profile. */
 static void add_package_sources(Known *known, const char *row) {
-  char *copy = str_copy(row), *rest = copy, *field[8];
+  char *rest = str_copy(row), *field[8];
   for (int i = 0; i < 8; i++) field[i] = str_next(&rest, '\t');
   for (const char *path; (path = str_next(&rest, '\t'));) source_add(&known->sources, path, field[2], field[3]);
-  free(copy);
 }
 
 static void add_row(Known *known, char *row) {
@@ -46,7 +43,6 @@ static void add_row(Known *known, char *row) {
     return;
   }
   if (strcmp(kind, "managed") == 0) {
-    free(known->managed);
     known->managed = str_copy(row);
     return;
   }
@@ -81,15 +77,5 @@ Known known_load(const Config *config) {
   Known known = known_read(rows);
   if (rows && identity) known.identity = str_copy(identity);
   free(rows);
-  free(key);
   return known;
-}
-
-void known_free(Known *known) {
-  list_free(&known->manual);
-  list_free(&known->packages);
-  list_free(&known->sources);
-  list_free(&known->unused);
-  free(known->managed);
-  free(known->identity);
 }

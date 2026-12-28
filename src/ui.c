@@ -164,7 +164,7 @@ struct Table {
 };
 
 Table *table_new(size_t columns) {
-  Table *table = mem_resize(NULL, 1, sizeof *table);
+  Table *table = arena_alloc(1, sizeof *table);
   *table = (Table){.columns = columns};
   return table;
 }
@@ -173,9 +173,9 @@ static void add_row(Table *table, const char *const cells[], const char *detail,
   size_t row = table->details.count;
   for (size_t i = 0; i < table->columns; i++) list_add(&table->cells, cells ? cells[i] : "");
   list_add(&table->details, detail ? detail : "");
-  table->has_detail = mem_resize(table->has_detail, row + 1, sizeof *table->has_detail);
+  table->has_detail = array_grow(table->has_detail, row, sizeof *table->has_detail);
   table->has_detail[row] = detail != NULL;
-  table->is_heading = mem_resize(table->is_heading, row + 1, sizeof *table->is_heading);
+  table->is_heading = array_grow(table->is_heading, row, sizeof *table->is_heading);
   table->is_heading[row] = is_heading;
 }
 
@@ -213,11 +213,10 @@ static void print_aligned(const Table *table, size_t row, const int *widths, con
   if (!*table->details.items[row]) return;
   char *detail = ui_cut(table->details.items[row], ui->width - INDENT);
   printf("%*s%s%s%s\n", INDENT, "", ui->colour ? "\033[2m" : "", detail, ui->colour ? "\033[0m" : "");
-  free(detail);
 }
 
-void table_print(Table *table, const Ui *ui) {
-  int *widths = mem_resize(NULL, table->columns, sizeof *widths);
+void table_print(const Table *table, const Ui *ui) {
+  int *widths = arena_alloc(table->columns, sizeof *widths);
   for (size_t i = 0; i < table->columns; i++) widths[i] = 0;
   for (size_t i = 0; ui->terminal && i < table->cells.count; i++) {
     int count = ui_width(table->cells.items[i]);
@@ -229,10 +228,4 @@ void table_print(Table *table, const Ui *ui) {
     else print_piped(table, row);
   }
   fflush(stdout);
-  free(widths);
-  list_free(&table->cells);
-  list_free(&table->details);
-  free(table->has_detail);
-  free(table->is_heading);
-  free(table);
 }

@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,9 +17,40 @@ void *mem_resize(void *memory, size_t count, size_t size) {
   return result;
 }
 
+/* Each allocation is a block of its own, so that AddressSanitizer sees writes past its end. */
+typedef struct Block {
+  struct Block *next;
+  max_align_t data[];
+} Block;
+
+static Block *blocks;
+
+void *arena_alloc(size_t count, size_t size) {
+  enum { HEADER = sizeof(Block) };
+  size_t length = count > SIZE_MAX / 2 / size ? SIZE_MAX / 2 : count * size; /* that much always fails */
+  Block *block = mem_resize(NULL, HEADER + length, 1);
+  block->next = blocks;
+  blocks = block;
+  return block->data;
+}
+
+void arena_free(void) {
+  for (Block *next; blocks; blocks = next) {
+    next = blocks->next;
+    free(blocks);
+  }
+}
+
+void *array_grow(void *items, size_t count, size_t size) {
+  /* Arrays grow at 0, 8, 16, 32... items, so no capacity field is needed. */
+  if (count && (count < 8 || (count & (count - 1)) != 0)) return items;
+  void *longer = arena_alloc(count ? count * 2 : 8, size);
+  return count ? memcpy(longer, items, count * size) : longer;
+}
+
 char *str_copy(const char *s) {
   size_t size = strlen(s) + 1;
-  return memcpy(mem_resize(NULL, size, 1), s, size);
+  return memcpy(arena_alloc(size, 1), s, size);
 }
 
 char *str_format(const char *format, ...) {
@@ -27,7 +59,7 @@ char *str_format(const char *format, ...) {
   va_copy(again, args);
   int length = vsnprintf(NULL, 0, format, args);
   va_end(args);
-  char *text = mem_resize(NULL, (size_t)length + 1, 1);
+  char *text = arena_alloc((size_t)length + 1, 1);
   vsnprintf(text, (size_t)length + 1, format, again);
   va_end(again);
   return text;
@@ -70,16 +102,14 @@ void buffer_add(Buffer *buffer, const void *data, size_t length) {
 }
 
 char *buffer_text(Buffer *buffer) {
-  char *text = buffer->text ? buffer->text : str_copy("");
+  if (!buffer->text) buffer_add(buffer, "", 0);
+  char *text = buffer->text;
   *buffer = (Buffer){0};
   return text;
 }
 
 void list_add(StrList *list, const char *item) {
-  /* Grow at 0, 8, 16, 32... items, so no capacity field is needed. */
-  size_t n = list->count;
-  if (n == 0 || (n >= 8 && (n & (n - 1)) == 0))
-    list->items = mem_resize(list->items, n ? n * 2 : 8, sizeof *list->items);
+  list->items = array_grow(list->items, list->count, sizeof *list->items);
   list->items[list->count++] = str_copy(item);
 }
 
@@ -99,10 +129,4 @@ void list_sort(StrList *list) {
 
 bool list_has_sorted(const StrList *list, const char *item) {
   return list->count && bsearch(&item, list->items, list->count, sizeof *list->items, compare_items);
-}
-
-void list_free(StrList *list) {
-  for (size_t i = 0; i < list->count; i++) free(list->items[i]);
-  free(list->items);
-  *list = (StrList){0};
 }

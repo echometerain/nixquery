@@ -20,26 +20,15 @@ static StrList profile_links(void) {
   StrList links = {0};
   const char *replacement = getenv("NIXQUERY_PROFILES");
   if (replacement) {
-    char *copy = str_copy(replacement), *rest = copy;
+    char *rest = str_copy(replacement);
     for (char *link; (link = str_next(&rest, ':'));) list_add(&links, link);
-    free(copy);
     return links;
   }
-  char *user = user_name();
-  char *per_user = str_format("/etc/profiles/per-user/%s", user);
-  char *home = user_folder("", ".nix-profile");
-  char *state = user_folder("XDG_STATE_HOME", ".local/state");
-  char *state_profile = str_format("%s/nix/profile", state);
   list_add(&links, "/run/current-system/sw");
-  list_add(&links, per_user);
-  list_add(&links, home);
-  list_add(&links, state_profile);
+  list_add(&links, str_format("/etc/profiles/per-user/%s", user_name()));
+  list_add(&links, user_folder("", ".nix-profile"));
+  list_add(&links, str_format("%s/nix/profile", user_folder("XDG_STATE_HOME", ".local/state")));
   list_add(&links, "/nix/var/nix/profiles/default");
-  free(user);
-  free(per_user);
-  free(home);
-  free(state);
-  free(state_profile);
   return links;
 }
 
@@ -50,7 +39,7 @@ static void add_lines(StrList *list, char *text) {
 
 static Running query_start(const char *store, const char *option, const StrList *paths) {
   if (paths->count == 0) return (Running){0}; /* nothing to ask */
-  char **argv = mem_resize(NULL, paths->count + 6, sizeof *argv);
+  char **argv = arena_alloc(paths->count + 6, sizeof *argv);
   size_t count = 0;
   argv[count++] = "nix-store";
   if (store) {
@@ -61,9 +50,7 @@ static Running query_start(const char *store, const char *option, const StrList 
   argv[count++] = (char *)option;
   memcpy(argv + count, paths->items, paths->count * sizeof *argv);
   argv[count + paths->count] = NULL;
-  Running running = run_start(argv);
-  free(argv);
-  return running;
+  return run_start(argv);
 }
 
 /* name: of the package that the binary cache was asked about, or NULL. */
@@ -74,12 +61,11 @@ static bool finish_query(const Running *running, const char *name, StrList *resu
   if (succeeded) {
     add_lines(result, answer.out);
   } else {
-    char *reason = run_nix_error(&answer);
+    const char *reason = run_nix_error(&answer);
     if (name && str_contains(reason, "is not valid"))
       ui_error("cache.nixos.org does not have %s, so what it needs is not known", name);
     else
       ui_error("%s", reason);
-    free(reason);
   }
   run_result_free(&answer);
   return succeeded;
@@ -104,7 +90,7 @@ bool cache_query(const char *option, const StrList *paths, const char *name, Str
 }
 
 StoreName *store_names(const StrList *paths) {
-  StoreName *names = mem_resize(NULL, paths->count, sizeof *names);
+  StoreName *names = arena_alloc(paths->count, sizeof *names);
   StrList unsure = {0}, derivers = {0};
   for (size_t i = 0; i < paths->count; i++) {
     names[i] = store_name_parse(paths->items[i]);
@@ -121,14 +107,7 @@ StoreName *store_names(const StrList *paths) {
   for (size_t i = 0, next = 0; known && next < unsure.count; i++)
     if (strcmp(paths->items[i], unsure.items[next]) == 0)
       store_name_from_deriver(paths->items[i], derivers.items[next++], &names[i]);
-  list_free(&unsure);
-  list_free(&derivers);
   return names;
-}
-
-void store_names_free(StoreName *names, size_t count) {
-  for (size_t i = 0; i < count; i++) store_name_free(&names[i]);
-  free(names);
 }
 
 static Mark find_mark(const Known *known, Origin origin, const char *name, const char *pname) {
@@ -150,9 +129,7 @@ static bool is_other_output(const Package *package, const StoreName *name) {
 /* What "nix profile" noted down about the packages in a profile, as sources. */
 static StrList read_manifest(const char *profile) {
   StrList sources = {0};
-  char *path = str_format("%s/manifest.json", profile);
-  FILE *file = fopen(path, "r");
-  free(path);
+  FILE *file = fopen(str_format("%s/manifest.json", profile), "r");
   if (!file) return sources;
   Buffer buffer = {0};
   char chunk[4096];
@@ -179,7 +156,6 @@ static StrList read_manifest(const char *profile) {
     yyjson_arr_iter paths = yyjson_arr_iter_with(yyjson_obj_get(element, "storePaths"));
     for (yyjson_val *path_value; (path_value = yyjson_arr_iter_next(&paths));)
       if (yyjson_is_str(path_value)) source_add(&sources, yyjson_get_str(path_value), url, set);
-    free(set);
   }
   yyjson_doc_free(json);
   list_sort(&sources);
@@ -187,10 +163,9 @@ static StrList read_manifest(const char *profile) {
 }
 
 static void set_source(Package *package, const char *source) {
-  char *copy = str_copy(source ? source : "\t"), *rest = copy;
-  package->input = str_copy(str_next(&rest, '\t'));
-  package->set = str_copy(rest ? rest : "");
-  free(copy);
+  char *rest = str_copy(source ? source : "\t");
+  package->input = str_next(&rest, '\t');
+  package->set = rest ? rest : str_copy("");
 }
 
 /* first: where the packages of the current profile start. */
@@ -204,7 +179,7 @@ static void add_path(Installed *installed, size_t first, const Known *known, con
     if (is_other_output(&installed->items[i], name)) package = &installed->items[i];
 
   if (!package) {
-    installed->items = mem_resize(installed->items, installed->count + 1, sizeof *installed->items);
+    installed->items = array_grow(installed->items, installed->count, sizeof *installed->items);
     package = &installed->items[installed->count++];
     *package = (Package){
       .pname = str_copy(name->pname),
@@ -221,7 +196,6 @@ static void add_path(Installed *installed, size_t first, const Known *known, con
     set_source(package, source);
   }
   if (mark == MARK_MANUAL) package->mark = MARK_MANUAL;
-  free(full_name);
   if (!is_known) list_add(&package->paths, path);
 }
 
@@ -244,9 +218,7 @@ bool is_part_of_profile(const Installed *installed, const char *path) {
 }
 
 static void add_managed(Installed *installed, const char *path) {
-  char *longer = str_format("%s%s:", installed->managed, path);
-  free(installed->managed);
-  installed->managed = longer;
+  installed->managed = str_format("%s%s:", installed->managed, path);
 }
 
 static bool add_references(Installed *installed, size_t first, const Known *known, Origin origin, const char *profile) {
@@ -264,9 +236,6 @@ static bool add_references(Installed *installed, size_t first, const Known *know
       add_path(installed, first, known, &manifest, origin, path, &names[i]);
     }
   }
-  store_names_free(names, references.count);
-  list_free(&references);
-  list_free(&manifest);
   return succeeded;
 }
 
@@ -281,37 +250,20 @@ static StrList active_profiles(Origin from[PROFILE_COUNT]) {
       list_add(&profiles, profile);
     }
     free(resolved);
-    free(profile);
   }
-  list_free(&links);
   return profiles;
 }
 
 static char *join(const StrList *list) {
   char *text = str_copy("");
-  for (size_t i = 0; i < list->count; i++) {
-    char *longer = str_format("%s%s%s", text, i ? ":" : "", list->items[i]);
-    free(text);
-    text = longer;
-  }
+  for (size_t i = 0; i < list->count; i++) text = str_format("%s%s%s", text, i ? ":" : "", list->items[i]);
   return text;
 }
 
 char *profiles_identity(void) {
   Origin from[PROFILE_COUNT];
   StrList profiles = active_profiles(from);
-  char *identity = join(&profiles);
-  list_free(&profiles);
-  return identity;
-}
-
-static void package_free(Package *package) {
-  free(package->attribute);
-  free(package->input);
-  free(package->set);
-  free(package->pname);
-  free(package->version);
-  list_free(&package->paths);
+  return join(&profiles);
 }
 
 /* Writes "package, origin, mark, input, set, size, pname, version, hidden, store path..." rows. */
@@ -321,7 +273,6 @@ void installed_rows(const Installed *installed, Buffer *rows) {
     char *row = str_format("package\t%d\t%d\t%s\t%s\t%lld\t%s\t%s\t%d", (int)package->origin, (int)package->mark,
                            package->input, package->set, package->size, package->pname, package->version, package->hidden);
     buffer_add(rows, row, strlen(row));
-    free(row);
     for (size_t j = 0; j < package->paths.count; j++) {
       buffer_add(rows, "\t", 1);
       buffer_add(rows, package->paths.items[j], strlen(package->paths.items[j]));
@@ -335,15 +286,15 @@ static bool exists(const char *path) {
 }
 
 static void add_row(Installed *installed, const char *row) {
-  char *copy = str_copy(row), *rest = copy, *field[8];
+  char *rest = str_copy(row), *field[8];
   for (int i = 0; i < 8; i++) field[i] = str_next(&rest, '\t');
   if (rest) {
     Package package = {
-      .input = str_copy(field[2]),
-      .set = str_copy(field[3]),
+      .input = field[2],
+      .set = field[3],
       .size = atoll(field[4]),
-      .pname = str_copy(field[5]),
-      .version = str_copy(field[6]),
+      .pname = field[5],
+      .version = field[6],
       .origin = (Origin)(*field[0] - '0'),
       .mark = (Mark)(*field[1] - '0'),
       .hidden = *field[7] == '1',
@@ -351,11 +302,9 @@ static void add_row(Installed *installed, const char *row) {
     /* No profile keeps a hidden package from being garbage-collected. */
     for (const char *path; (path = str_next(&rest, '\t'));)
       if (!package.hidden || exists(path)) list_add(&package.paths, path);
-    installed->items = mem_resize(installed->items, installed->count + 1, sizeof *installed->items);
+    installed->items = array_grow(installed->items, installed->count, sizeof *installed->items);
     if (package.paths.count) installed->items[installed->count++] = package;
-    else package_free(&package);
   }
-  free(copy);
 }
 
 /* The name and version without what tells a wrapper from what it wraps: "firefox-162.0" for
@@ -390,43 +339,34 @@ static bool read_wrapped(const Installed *installed, StrList *wrapped) {
   for (size_t i = 0; i < installed->count; i++)
     for (size_t j = 0; j < installed->items[i].paths.count; j++) list_add(&paths, installed->items[i].paths.items[j]);
   bool succeeded = store_query("--references", &paths, &references);
-  StoreName *names = mem_resize(NULL, references.count + 1, sizeof *names);
-  char **plain_names = mem_resize(NULL, references.count + 1, sizeof *plain_names);
+  StoreName *names = arena_alloc(references.count + 1, sizeof *names);
+  char **plain_names = arena_alloc(references.count + 1, sizeof *plain_names);
   for (size_t i = 0; i < references.count; i++) {
     names[i] = store_name_parse(references.items[i]);
     plain_names[i] = plain_name(names[i].pname, names[i].version);
   }
   /* These are the references of all packages together, and one may need another build of what a
    * second one wraps. So ask again for each package that seems to be a wrapper, all at once. */
-  Running *queries = mem_resize(NULL, installed->count + 1, sizeof *queries);
+  Running *queries = arena_alloc(installed->count + 1, sizeof *queries);
   for (size_t i = 0; i < installed->count; i++) {
     const Package *package = &installed->items[i];
-    char *plain = plain_name(package->pname, package->version);
-    wrapped[i] = find_wrapped(installed, package, plain, &references, names, plain_names);
+    wrapped[i] = find_wrapped(installed, package, plain_name(package->pname, package->version), &references, names,
+                              plain_names);
     queries[i] = wrapped[i].count ? store_query_start("--references", &package->paths) : (Running){0};
-    free(plain);
   }
   for (size_t i = 0; i < installed->count; i++) {
     StrList own = {0}, confirmed = {0};
     succeeded = store_query_finish(&queries[i], &own) && succeeded;
     for (size_t j = 0; j < wrapped[i].count; j++)
       if (list_has(&own, wrapped[i].items[j])) list_add(&confirmed, wrapped[i].items[j]);
-    list_free(&own);
-    list_free(&wrapped[i]);
     wrapped[i] = confirmed;
   }
-  free(queries);
-  for (size_t i = 0; i < references.count; i++) free(plain_names[i]);
-  free(plain_names);
-  store_names_free(names, references.count);
-  list_free(&paths);
-  list_free(&references);
   return succeeded;
 }
 
 static bool read_sizes(Installed *installed) {
   StrList paths = {0}, sizes = {0};
-  StrList *wrapped = mem_resize(NULL, installed->count + 1, sizeof *wrapped);
+  StrList *wrapped = arena_alloc(installed->count + 1, sizeof *wrapped);
   bool succeeded = read_wrapped(installed, wrapped);
   for (size_t i = 0; i < installed->count; i++) {
     for (size_t j = 0; j < installed->items[i].paths.count; j++) list_add(&paths, installed->items[i].paths.items[j]);
@@ -436,43 +376,31 @@ static bool read_sizes(Installed *installed) {
   for (size_t i = 0, next = 0; i < installed->count; i++) {
     size_t count = installed->items[i].paths.count + wrapped[i].count;
     for (size_t j = 0; succeeded && j < count; j++) installed->items[i].size += atoll(sizes.items[next++]);
-    list_free(&wrapped[i]);
   }
-  free(wrapped);
-  list_free(&paths);
-  list_free(&sizes);
   return succeeded;
 }
 
 static bool in_a_profile(const Installed *installed, const char *file) {
-  bool found = false;
-  for (size_t i = 0; !found && i < installed->profiles.count; i++) {
-    char *path = str_format("%s/%s", installed->profiles.items[i], file);
-    found = exists(path);
-    free(path);
-  }
-  return found;
+  for (size_t i = 0; i < installed->profiles.count; i++)
+    if (exists(str_format("%s/%s", installed->profiles.items[i], file))) return true;
+  return false;
 }
 
 /* Counts the commands or desktop entries in a folder of a store path, and those that a profile has too. */
 static void count_files(const Installed *installed, const char *path, const char *folder, int *all, int *provided) {
-  char *full = str_format("%s/%s", path, folder);
-  DIR *entries = opendir(full);
+  DIR *entries = opendir(str_format("%s/%s", path, folder));
   for (struct dirent *entry; entries && (entry = readdir(entries));) {
     if (*entry->d_name == '.') continue;
-    char *file = str_format("%s/%s", folder, entry->d_name);
     ++*all;
-    if (in_a_profile(installed, file)) ++*provided;
-    free(file);
+    if (in_a_profile(installed, str_format("%s/%s", folder, entry->d_name))) ++*provided;
   }
   if (entries) closedir(entries);
-  free(full);
 }
 
 /* Adds a package that no profile refers to, from a Known's unused, if that is because others
  * provide all its commands and desktop entries. Else it has none, or is not linked or not there yet. */
 static void add_if_hidden(Installed *installed, const Known *known, const char *unused) {
-  char *copy = str_copy(unused), *rest = copy;
+  char *rest = str_copy(unused);
   Origin origin = strcmp(str_next(&rest, '\t'), "home") == 0 ? FROM_HOME_MANAGER : FROM_SYSTEM;
   StrList paths = {0};
   int all = 0, provided = 0;
@@ -488,10 +416,7 @@ static void add_if_hidden(Installed *installed, const Known *known, const char *
     for (size_t i = 0; i < paths.count; i++)
       add_path(installed, first, known, &(StrList){0}, origin, paths.items[i], &names[i]);
     for (size_t i = first; i < installed->count; i++) installed->items[i].hidden = true;
-    store_names_free(names, paths.count);
   }
-  list_free(&paths);
-  free(copy);
 }
 
 Installed installed_load(const Known *known) {
@@ -512,15 +437,6 @@ Installed installed_load(const Known *known) {
     add_if_hidden(&installed, known, known->unused.items[i]);
   if (!installed.failed) installed.failed = !read_sizes(&installed);
   return installed;
-}
-
-void installed_free(Installed *installed) {
-  for (size_t i = 0; i < installed->count; i++) package_free(&installed->items[i]);
-  free(installed->items);
-  list_free(&installed->profiles);
-  free(installed->managed);
-  free(installed->identity);
-  *installed = (Installed){0};
 }
 
 const Package *installed_owner(const Installed *installed, const char *store_path) {

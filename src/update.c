@@ -52,12 +52,9 @@ static char *system_version(void) {
   size_t capacity = 0;
   bool found = file && getline(&line, &capacity, file) > 0;
   if (file) fclose(file);
-  if (found) {
-    line[strcspn(line, "\n")] = '\0';
-    return line;
-  }
+  char *version = found ? str_format("%.*s", (int)strcspn(line, "\n"), line) : NULL;
   free(line);
-  return NULL;
+  return version;
 }
 
 /* Which list is wanted. */
@@ -70,25 +67,14 @@ typedef struct {
 static Wanted find_wanted(const Config *config) {
   Wanted wanted = {.version = config->nixpkgs_is_default ? system_version() : NULL};
   wanted.revision = wanted.version ? remote_revision(wanted.version) : NULL;
-  if (!wanted.revision) {
-    free(wanted.version);
-    wanted.version = NULL;
-    wanted.revision = "";
-  }
+  if (!wanted.revision) wanted = (Wanted){.revision = ""};
   wanted.key = str_format("%s\t%s", config->nixpkgs, wanted.revision);
   return wanted;
 }
 
-static void wanted_free(Wanted *wanted) {
-  free(wanted->version);
-  free(wanted->key);
-}
-
 static bool has_key(const char *name, const char *key) {
-  char *stored = cache_key(name);
-  bool same = stored && strcmp(stored, key) == 0;
-  free(stored);
-  return same;
+  const char *stored = cache_key(name);
+  return stored && strcmp(stored, key) == 0;
 }
 
 /* Sets that "nix search" leaves out. */
@@ -106,7 +92,7 @@ static void add_field(Buffer *rows, const char *text, const char *end) {
   buffer_add(rows, end, 1);
 }
 
-/* Reads all packages of a nixpkgs from Nix. NULL after printing why it failed. */
+/* Reads all packages of a nixpkgs from Nix. NULL after printing why it failed. Free it. */
 static char *read_packages(const char *nixpkgs) {
   ui_note("Rebuilding the search index: reading the packages of %s. This takes about half a minute.", nixpkgs);
   Progress progress = progress_start("search index");
@@ -122,7 +108,6 @@ static char *read_packages(const char *nixpkgs) {
   if (reason) {
     progress_end(&progress);
     ui_error("cannot read the packages of %s: %s", nixpkgs, reason);
-    free(reason);
     yyjson_doc_free(json);
     return NULL;
   }
@@ -152,15 +137,13 @@ static char *read_packages(const char *nixpkgs) {
       progress_end(&progress);
       ui_warn("skipped %s: %s", EXTRA_SETS[i], problem);
     }
-    free(set);
-    free(problem);
   }
   progress_end(&progress);
   return buffer_text(&rows);
 }
 
-/* Downloads the published list. NULL after printing why it failed; *published tells
- * whether there is one. */
+/* Downloads the published list, to be freed. NULL after printing why it failed; *published
+ * tells whether there is one. */
 static char *download_packages(const Wanted *wanted, bool *published) {
   ui_note("Rebuilding the search index: downloading the package list of nixpkgs %s.", wanted->revision);
   char *rows = NULL, *problem = NULL;
@@ -169,7 +152,6 @@ static char *download_packages(const Wanted *wanted, bool *published) {
   progress_end(&progress);
   *published = status != REMOTE_NOT_PUBLISHED;
   if (status == REMOTE_FAILED) ui_warn("cannot download the package list: %s", problem);
-  free(problem);
   return rows;
 }
 
@@ -184,7 +166,6 @@ static void update_nixpkgs(const Config *config, bool forced) {
     if (rows) cache_write(PACKAGES_FILE, wanted.key, rows);
     free(rows);
   }
-  wanted_free(&wanted);
 }
 
 void remind_update(const Config *config) {
@@ -193,20 +174,16 @@ void remind_update(const Config *config) {
   if (!has_key(PACKAGES_FILE, wanted.key)) {
     ui_warn("the package list is not from the current nixpkgs; to update it, run: n$ search --update");
   } else if (!wanted.version && days >= 0) {
-    char *age = days == 0 ? str_copy("today") : str_format("%ld day%s ago", days, days == 1 ? "" : "s");
+    const char *age = days == 0 ? "today" : str_format("%ld day%s ago", days, days == 1 ? "" : "s");
     ui_note("Package list last updated %s. To update it, run: n$ search --update", age);
-    free(age);
   }
-  wanted_free(&wanted);
 }
 
 /* ---- Flake inputs ---- */
 
 /* The key for a configuration's inputs: they change only with its flake.lock. */
 static char *inputs_key(const char *flake) {
-  char *path = str_format("%s/flake.lock", flake);
-  FILE *file = fopen(path, "r");
-  free(path);
+  FILE *file = fopen(str_format("%s/flake.lock", flake), "r");
   uint64_t hash = 14695981039346656037u; /* FNV-1a */
   for (int c; file && (c = getc(file)) != EOF;) hash = (hash ^ (uint64_t)c) * 1099511628211u;
   if (file) fclose(file);
@@ -233,16 +210,12 @@ void update_packages(const Config *config, bool forced) {
     } else {
       ui_warn("cannot read %s's flake inputs: %s\nTo try again, run: n$ search --update", config->flake, problem);
       /* Keep the old packages, and do not try again at every search. */
-      char *old_key = cache_key(INPUTS_FILE), *rest = old_key;
-      bool same = old_key && strcmp(str_next(&rest, '\t'), config->flake) == 0;
-      rows = same ? cache_rows(INPUTS_FILE) : NULL;
-      cache_write(INPUTS_FILE, key, rows ? rows : "");
-      free(old_key);
+      char *old_key = cache_key(INPUTS_FILE);
+      bool same = old_key && strcmp(str_next(&old_key, '\t'), config->flake) == 0;
+      char *old_rows = same ? cache_rows(INPUTS_FILE) : NULL;
+      cache_write(INPUTS_FILE, key, old_rows ? old_rows : "");
     }
-    free(rows);
-    free(problem);
   }
-  free(key);
 }
 
 /* ---- Installed packages ---- */
@@ -256,7 +229,7 @@ static char *host_name(void) {
   return str_copy(name);
 }
 
-/* The names of the packages in the profiles, one per line, for manual.nix. */
+/* The names of the packages in the profiles, one per line, for manual.nix. Free it. */
 static char *names_in_profiles(const Installed *installed) {
   Buffer names = {0};
   for (size_t i = 0; i < installed->count; i++) {
@@ -264,7 +237,6 @@ static char *names_in_profiles(const Installed *installed) {
     if (package->hidden) continue;
     char *name = str_format("%s%s%s\n", package->pname, *package->version ? "-" : "", package->version);
     buffer_add(&names, name, strlen(name));
-    free(name);
   }
   return buffer_text(&names);
 }
@@ -272,25 +244,21 @@ static char *names_in_profiles(const Installed *installed) {
 /* The rows of manual.nix. NULL after printing why it failed. */
 static char *read_manual(const char *flake, const Installed *installed) {
   if (!*flake) return str_copy("");
-  char *host = host_name(), *user = user_name(), *names = names_in_profiles(installed), *problem = NULL;
-  NixArg args[] = {{"flake", flake}, {"host", host}, {"user", user}, {"installed", names}};
+  char *names = names_in_profiles(installed), *problem = NULL;
+  NixArg args[] = {{"flake", flake}, {"host", host_name()}, {"user", user_name()}, {"installed", names}};
   /* Nearly all of the time goes into evaluating the configuration, and Nix does not say how far it is. */
   Spinner spinner = spinner_start("Reading the configuration…");
   Running running = run_nix_file_start("manual.nix", args, 4);
   char *rows = run_nix_file_finish(&running, &(Watcher){.tick = tick_spinner, .context = &spinner}, &problem);
   spinner_end(&spinner);
   if (!rows) ui_warn("cannot read %s: %s", flake, problem);
-  free(problem);
   free(names);
-  free(host);
-  free(user);
   return rows;
 }
 
 static void add_row(Buffer *rows, const char *kind, const char *value) {
   char *row = str_format("%s\t%s\n", kind, value);
   buffer_add(rows, row, strlen(row));
-  free(row);
 }
 
 /* Writes everything that is known about these packages. */
@@ -316,17 +284,10 @@ void update_installed(const Config *config) {
     bool current = known.managed && strcmp(known.managed, installed.managed) == 0;
     char *manual = current || installed.failed ? NULL : read_manual(config->flake, &installed);
     if (manual) {
-      known_free(&known);
       known = known_read(manual);
-      installed_free(&installed);
       installed = installed_load(&known);
       current = true;
     }
     if (current && !installed.failed) write_installed(key, &known, &installed);
-    free(manual);
-    installed_free(&installed);
-    known_free(&known);
   }
-  free(key);
-  free(identity);
 }

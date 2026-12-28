@@ -19,8 +19,6 @@ static void write_file(const char *name, const void *data, size_t length) {
   FILE *file = fopen(path, "w");
   CHECK(file && fwrite(data, 1, length, file) == length);
   if (file) fclose(file);
-  free(folder);
-  free(path);
 }
 
 static void publish(const char *json, size_t cut) {
@@ -38,13 +36,11 @@ static void check(RemoteStatus expected, const char *version, const char *expect
   CHECK((rows != NULL) == (expected == REMOTE_OK));
   CHECK((problem != NULL) == (expected != REMOTE_OK));
   free(rows);
-  free(problem);
 }
 
 static void write_listing(const char *place, const char *text) {
   char *name = str_format("listing/%s", place);
   write_file(name, text, strlen(text));
-  free(name);
 }
 
 int main(void) {
@@ -58,7 +54,6 @@ int main(void) {
   base = realpath(made, NULL);
   char *address = str_format("file://%s", base);
   setenv("NIXQUERY_RELEASES", address, 1);
-  free(address);
   check(REMOTE_FAILED, VERSION, NULL); /* no listing: as when offline */
 
   write_listing("nixos/26.11/nixos-26.11",
@@ -85,8 +80,6 @@ int main(void) {
     char *row = str_format("p%d\tn%d\t%d\t{%d\\\n", i, i, i, i);
     buffer_add(&json, package, strlen(package));
     buffer_add(&rows, row, strlen(row));
-    free(package);
-    free(row);
   }
   buffer_add(&json, "},\"version\":2}", 14);
   publish(json.text, 0);
@@ -102,7 +95,6 @@ int main(void) {
 
   char *command = str_format("rm -r '%s'", base);
   CHECK(system(command) == 0);
-  free(command);
   free(base);
   return TEST_RESULT();
 }

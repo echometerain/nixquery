@@ -28,7 +28,6 @@ static void check_in_set(char *set, char *pname, char *version, const char *expe
   packages_match(&list, &installed);
   if (expected) CHECK_STR(package.attribute, expected);
   else CHECK(package.attribute == NULL);
-  free(package.attribute);
   package.attribute = NULL;
 
   /* A flake input's package with exactly this path comes before any other. */
@@ -37,7 +36,6 @@ static void check_in_set(char *set, char *pname, char *version, const char *expe
   list.input_attributes = (StrList){attribute, 1};
   packages_match(&list, &installed);
   CHECK_STR(package.attribute, "input#name");
-  free(package.attribute);
 }
 
 static void check(char *pname, char *version, const char *expected) {

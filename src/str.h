@@ -5,9 +5,20 @@
 #include <stddef.h>
 
 /* Strings and lists. If memory runs out, these print an error and exit(2),
- * so callers never check. */
+ * so callers never check.
+ *
+ * Strings, lists and small arrays come from an arena: they stay until the program ends, and must
+ * not be freed. What can be large, such as a Buffer, must be freed with free(). */
 
-/* Growing text, or other data. Always followed by a '\0' once it has any. */
+void *arena_alloc(size_t count, size_t size);
+void arena_free(void); /* frees all of it, once, at the end; so that leak checkers find only real leaks */
+
+/* Call it before adding an item to an array from the arena: makes room if the array is full. */
+void *array_grow(void *items, size_t count, size_t size);
+
+void *mem_resize(void *memory, size_t count, size_t size); /* like realloc; not for the arena */
+
+/* Growing text, or other data. The text is not in the arena: free it. Always followed by a '\0' once it has any. */
 typedef struct {
   char *text;
   size_t length, capacity;
@@ -18,8 +29,6 @@ typedef struct {
   size_t count;
 } StrList;
 
-void *mem_resize(void *memory, size_t count, size_t size); /* NULL memory allocates */
-
 char *str_copy(const char *s);
 char *str_format(const char *format, ...);
 char *str_next(char **rest, char separator);  /* cuts the next field in place; NULL at the end */
@@ -27,12 +36,11 @@ bool str_contains(const char *text, const char *part);  /* ignores ASCII case */
 bool str_starts(const char *text, const char *prefix);  /* ignores ASCII case */
 
 void buffer_add(Buffer *buffer, const void *data, size_t length);
-char *buffer_text(Buffer *buffer); /* never NULL; now belongs to the caller */
+char *buffer_text(Buffer *buffer); /* never NULL; free it */
 
 void list_add(StrList *list, const char *item);  /* copies item */
 bool list_has(const StrList *list, const char *item);
 void list_sort(StrList *list);
 bool list_has_sorted(const StrList *list, const char *item); /* fast, for a sorted list */
-void list_free(StrList *list);
 
 #endif

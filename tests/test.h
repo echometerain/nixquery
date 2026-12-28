@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "str.h"
+
 static int test_failures;
 
 #define CHECK(cond) \
@@ -18,6 +20,6 @@ static inline void check_str(const char *file, int line, const char *actual, con
   fprintf(stderr, "%s:%d: got \"%s\", expected \"%s\"\n", file, line, actual ? actual : "(null)", expected);
 }
 
-#define TEST_RESULT() (test_failures ? 1 : 0)
+#define TEST_RESULT() (arena_free(), test_failures ? 1 : 0)
 
 #endif

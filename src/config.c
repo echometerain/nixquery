@@ -45,41 +45,27 @@ bool folder_create(const char *folder) {
     *slash = '/';
   }
   mkdir(path, 0777);
-  bool created = is_folder(path);
-  free(path);
-  return created;
+  return is_folder(path);
 }
 
 static char *config_file(void) {
-  char *folder = user_folder("XDG_CONFIG_HOME", ".config");
-  char *file = str_format("%s/nixquery/config", folder);
-  free(folder);
-  return file;
+  return str_format("%s/nixquery/config", user_folder("XDG_CONFIG_HOME", ".config"));
 }
 
 static bool has_flake(const char *folder) {
-  char *file = str_format("%s/flake.nix", folder);
-  bool found = access(file, F_OK) == 0;
-  free(file);
-  return found;
+  return access(str_format("%s/flake.nix", folder), F_OK) == 0;
 }
 
 static char *default_flake(void) {
   if (has_flake("/etc/nixos")) return str_copy("/etc/nixos");
   if (has_flake("/etc/nix-darwin")) return str_copy("/etc/nix-darwin");
-  char *base = user_folder("XDG_CONFIG_HOME", ".config");
-  char *folder = str_format("%s/home-manager", base);
-  free(base);
-  if (has_flake(folder)) return folder;
-  free(folder);
-  return str_copy("");
+  char *folder = str_format("%s/home-manager", user_folder("XDG_CONFIG_HOME", ".config"));
+  return has_flake(folder) ? folder : str_copy("");
 }
 
 Config config_load(void) {
   Config config = {0};
-  char *path = config_file();
-  FILE *file = fopen(path, "r");
-  free(path);
+  FILE *file = fopen(config_file(), "r");
   char *line = NULL;
   size_t capacity = 0;
   while (file && getline(&line, &capacity, file) > 0) {
@@ -89,7 +75,6 @@ Config config_load(void) {
     char **setting = strcmp(name, "flake") == 0 ? &config.flake
                    : strcmp(name, "nixpkgs") == 0 ? &config.nixpkgs : NULL;
     if (!setting || !value || !*value) continue;
-    free(*setting);
     *setting = str_copy(value);
   }
   free(line);
@@ -100,11 +85,6 @@ Config config_load(void) {
   if (!config.flake) config.flake = default_flake();
   if (!config.nixpkgs) config.nixpkgs = str_copy(DEFAULT_NIXPKGS);
   return config;
-}
-
-void config_free(Config *config) {
-  free(config->flake);
-  free(config->nixpkgs);
 }
 
 /* Writes to another file first, so that a failure keeps the old settings. */
@@ -121,12 +101,7 @@ bool config_save(const Config *config) {
     if (!config->flake_is_default) fprintf(file, "flake=%s\n", config->flake);
     if (!config->nixpkgs_is_default) fprintf(file, "nixpkgs=%s\n", config->nixpkgs);
   }
-  saved = file && fclose(file) == 0 && rename(new_path, path) == 0;
-  int reason = errno;
-  free(new_path);
-  free(path);
-  errno = reason;
-  return saved;
+  return file && fclose(file) == 0 && rename(new_path, path) == 0;
 }
 
 char *config_absolute(const char *flake) {
@@ -134,6 +109,8 @@ char *config_absolute(const char *flake) {
     return str_format("%s%s", home_folder(), flake + 1);
   /* "nixpkgs" is the registry entry, even next to a folder of that name. */
   if (flake[0] == '/' || strcmp(flake, DEFAULT_NIXPKGS) == 0 || !is_folder(flake)) return str_copy(flake);
-  char *absolute = realpath(flake, NULL);
-  return absolute ? absolute : str_copy(flake);
+  char *resolved = realpath(flake, NULL);
+  char *absolute = str_copy(resolved ? resolved : flake);
+  free(resolved);
+  return absolute;
 }

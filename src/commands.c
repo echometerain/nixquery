@@ -49,9 +49,7 @@ static const char *only_argument(int argc, char **argv, const char *what) {
 
 static Installed load_installed(const App *app) {
   Known known = known_load(&app->config);
-  Installed installed = installed_load(&known);
-  known_free(&known);
-  return installed;
+  return installed_load(&known);
 }
 
 static void find_attributes(const App *app, Installed *installed) {
@@ -90,7 +88,7 @@ typedef struct {
 static const char *const row_marks[] = {"manual", "automatic", IN_PROFILE, "", DEPENDENCY};
 
 static Row *rows_add(Rows *rows, const char *name, const char *version, const char *mark) {
-  if (rows->count % 256 == 0) rows->items = mem_resize(rows->items, rows->count + 256, sizeof *rows->items);
+  rows->items = array_grow(rows->items, rows->count, sizeof *rows->items);
   Row *row = &rows->items[rows->count++];
   *row = (Row){.name = str_copy(name), .version = str_copy(version), .mark = mark};
   return row;
@@ -114,18 +112,6 @@ static int compare_rows(const void *a, const void *b) {
   return order ? order : mark_order(x->mark) - mark_order(y->mark);
 }
 
-static void row_free(Row *row) {
-  free(row->name);
-  free(row->version);
-  list_free(&row->outputs);
-}
-
-static void rows_free(Rows *rows) {
-  for (size_t i = 0; i < rows->count; i++) row_free(&rows->items[i]);
-  free(rows->items);
-  *rows = (Rows){0};
-}
-
 /* Puts the rows in order, with each name and version once. */
 static void rows_merge(Rows *rows) {
   if (rows->count) qsort(rows->items, rows->count, sizeof *rows->items, compare_rows);
@@ -141,48 +127,38 @@ static void rows_merge(Rows *rows) {
       if (!list_has(&last->outputs, row->outputs.items[j])) list_add(&last->outputs, row->outputs.items[j]);
     /* A package keeps its own size, whatever else of it is also a dependency. */
     if ((strcmp(row->mark, DEPENDENCY) == 0) == (strcmp(last->mark, DEPENDENCY) == 0)) last->size += row->size;
-    row_free(row);
   }
   rows->count = count;
 }
 
 /* The row's outputs, such as "bin, lib"; "" if it is only the main one. */
-static char *join_outputs(Row *row, const char *separator) {
-  char *text = str_copy("");
+static const char *join_outputs(Row *row, const char *separator) {
+  const char *text = "";
   if (row->outputs.count == 1 && strcmp(row->outputs.items[0], "out") == 0) return text;
   list_sort(&row->outputs);
-  for (size_t i = 0; i < row->outputs.count; i++) {
-    char *longer = str_format("%s%s%s", text, i ? separator : "", row->outputs.items[i]);
-    free(text);
-    text = longer;
-  }
+  for (size_t i = 0; i < row->outputs.count; i++)
+    text = str_format("%s%s%s", text, i ? separator : "", row->outputs.items[i]);
   return text;
 }
 
 /* Such as "16.2.0 (lib)". */
-static char *version_with_outputs(Row *row) {
-  char *outputs = join_outputs(row, ", ");
-  char *text = *outputs ? str_format("%s (%s)", row->version, outputs) : str_copy(row->version);
-  free(outputs);
-  return text;
+static const char *version_with_outputs(Row *row) {
+  const char *outputs = join_outputs(row, ", ");
+  return *outputs ? str_format("%s (%s)", row->version, outputs) : row->version;
 }
 
-/* Prints the rows in order and frees them. When piped, the outputs have their own column. */
+/* Prints the rows in order. When piped, the outputs have their own column. */
 static void rows_print(Rows *rows, const App *app) {
   rows_merge(rows);
   bool terminal = app->ui.terminal;
   Table *table = table_new(terminal ? 3 : 4);
   for (size_t i = 0; i < rows->count; i++) {
     Row *row = &rows->items[i];
-    char *version = terminal ? version_with_outputs(row) : str_copy(row->version);
-    char *outputs = join_outputs(row, ",");
+    const char *version = terminal ? version_with_outputs(row) : row->version;
     const char *mark = terminal && strcmp(row->mark, IN_PROFILE) == 0 ? "[in profile]" : row->mark;
-    table_add(table, (const char *[]){row->name, version, mark, outputs}, NULL);
-    free(version);
-    free(outputs);
+    table_add(table, (const char *[]){row->name, version, mark, join_outputs(row, ",")}, NULL);
   }
   table_print(table, &app->ui);
-  rows_free(rows);
 }
 
 /* ---- list ---- */
@@ -206,17 +182,12 @@ static bool add_dependencies(Rows *rows, const Installed *installed, const char 
     if (is_part_of_profile(installed, path) || installed_owner(installed, path)) continue;
     StoreName name = store_name_parse(path);
     if (!pattern || match_pattern(name.pname, pattern)) list_add(&chosen, path);
-    store_name_free(&name);
   }
   Running size_query = store_query_start("--size", &chosen);
   StoreName *names = store_names(&chosen); /* meanwhile */
   succeeded = store_query_finish(&size_query, &sizes) && succeeded;
   for (size_t i = 0; succeeded && i < chosen.count && i < sizes.count; i++)
     rows_add(rows, names[i].pname, names[i].version, DEPENDENCY)->size = atoll(sizes.items[i]);
-  store_names_free(names, chosen.count);
-  list_free(&closure);
-  list_free(&chosen);
-  list_free(&sizes);
   return succeeded;
 }
 
@@ -263,17 +234,14 @@ static void add_group_heading(Table *table, const Arranged *first, const Arrange
   const char *source = first->row.source ? first->row.source : "unknown source";
   const char *set = first->row.set ? first->row.set : "unknown set";
   bool both = first->arrangement->by_source && first->arrangement->by_set;
-  char *size = ui_size(total);
-  char *text = str_format("%s%s%s: %zu package%s, %s", first->arrangement->by_source ? source : "", both ? ", " : "",
-                          first->arrangement->by_set ? set : "", count, count == 1 ? "" : "s", size);
-  table_heading(table, text);
-  free(text);
-  free(size);
+  table_heading(table, str_format("%s%s%s: %zu package%s, %s", first->arrangement->by_source ? source : "",
+                                  both ? ", " : "", first->arrangement->by_set ? set : "", count,
+                                  count == 1 ? "" : "s", ui_size(total)));
 }
 
 static void print_list(Rows *rows, const Arrangement *arrangement, const App *app) {
   rows_merge(rows);
-  Arranged *items = mem_resize(NULL, rows->count + 1, sizeof *items);
+  Arranged *items = arena_alloc(rows->count + 1, sizeof *items);
   for (size_t i = 0; i < rows->count; i++) items[i] = (Arranged){rows->items[i], arrangement};
   qsort(items, rows->count, sizeof *items, compare_arranged);
   Table *table = table_new(7);
@@ -288,15 +256,10 @@ static void print_list(Rows *rows, const Arrangement *arrangement, const App *ap
     if (app->ui.terminal && strcmp(mark, "automatic") == 0) mark = "";
     if (app->ui.terminal && strcmp(mark, DEPENDENCY) == 0) mark = "~";
     char *size = app->ui.terminal ? ui_size(row->size) : str_format("%lld", row->size);
-    char *version = ui_dim(&app->ui, row->version);
-    table_add(table, (const char *[]){row->name, version, mark, size, row->set ? row->set : "",
+    table_add(table, (const char *[]){row->name, ui_dim(&app->ui, row->version), mark, size, row->set ? row->set : "",
                                       row->source ? row->source : "", row->hidden ? "hidden" : ""}, NULL);
-    free(version);
-    free(size);
   }
   table_print(table, &app->ui);
-  free(items);
-  rows_free(rows);
 }
 
 int command_list(const App *app, int argc, char **argv) {
@@ -339,7 +302,6 @@ int command_list(const App *app, int argc, char **argv) {
 
   bool found = rows.count > 0;
   print_list(&rows, &arrangement, app);
-  installed_free(&installed);
   if (failed) return ERROR;
   if (only_manual && unknown) explain_unknown_marks(app);
   else if (!found && pattern) ui_error("no installed package matches \"%s\"", pattern);
@@ -351,10 +313,7 @@ int command_list(const App *app, int argc, char **argv) {
 static const Package *find_by_full_name(const App *app, const Installed *installed, const char *name);
 
 static bool has_file(const char *folder, const char *file) {
-  char *path = str_format("%s/%s", folder, file);
-  bool found = access(path, F_OK) == 0;
-  free(path);
-  return found;
+  return access(str_format("%s/%s", folder, file), F_OK) == 0;
 }
 
 /* The store path of one output. Without a name: the one with bin, else the main one. */
@@ -397,8 +356,6 @@ int command_path(const App *app, int argc, char **argv) {
     ui_error("\"%s\" is not installed", name);
   }
   int code = path ? FOUND : installed.failed ? ERROR : NOTHING;
-  list_free(&others);
-  installed_free(&installed);
   return code;
 }
 
@@ -412,7 +369,6 @@ static bool follow_one_link(char **path) {
   char *root = store_path_root(*path);
   if (!root) return false;
   size_t end = strlen(root);
-  free(root);
   for (;;) {
     char target[PATH_MAX];
     char *start = str_format("%.*s", (int)end, *path);
@@ -420,14 +376,9 @@ static bool follow_one_link(char **path) {
     if (length > 0) {
       target[length] = '\0';
       *strrchr(start, '/') = '\0';
-      char *followed = str_format("%s%s%s%s", *target == '/' ? "" : start, *target == '/' ? "" : "/", target,
-                                  *path + end);
-      free(start);
-      free(*path);
-      *path = followed;
+      *path = str_format("%s%s%s%s", *target == '/' ? "" : start, *target == '/' ? "" : "/", target, *path + end);
       return true;
     }
-    free(start);
     if ((*path)[end] == '\0') return false;
     end += 1 + strcspn(*path + end + 1, "/");
   }
@@ -442,10 +393,8 @@ static const Package *follow_to_package(const Installed *installed, const char *
   for (int i = 0; i < MOST_LINKS && !package; i++) {
     char *root = store_path_root(path);
     package = root ? installed_owner(installed, root) : NULL;
-    free(root);
     if (!package && !follow_one_link(&path)) break;
   }
-  free(path);
   return package;
 }
 
@@ -463,7 +412,6 @@ static StrList profiles_by_use(const Installed *installed) {
       list_add(&ordered, profile);
     free(profile);
   }
-  free(folders);
   for (size_t i = 0; i < installed->profiles.count; i++)
     if (!list_has(&ordered, installed->profiles.items[i])) list_add(&ordered, installed->profiles.items[i]);
   return ordered;
@@ -502,21 +450,16 @@ static StrList find_desktop_entries(const StrList *profiles, const char *name) {
   char *part = str_copy(name), *ending = strrchr(part, '.');
   if (ending && strcmp(ending, DESKTOP_SUFFIX) == 0) *ending = '\0';
   for (size_t i = 0; *part && i < profiles->count; i++) {
-    char *folder = str_format("%s/" DESKTOP_FOLDER, profiles->items[i]);
-    DIR *entries = opendir(folder);
+    DIR *entries = opendir(str_format("%s/" DESKTOP_FOLDER, profiles->items[i]));
     for (struct dirent *entry; entries && (entry = readdir(entries));) {
       const char *suffix = strrchr(entry->d_name, '.');
       if (!suffix || strcmp(suffix, DESKTOP_SUFFIX) != 0) continue;
       char *file = str_format(DESKTOP_FOLDER "/%s", entry->d_name);
       char *own_name = str_format("%.*s", (int)(suffix - entry->d_name), entry->d_name);
       if (str_contains(own_name, part) && !list_has(&files, file)) list_add(&files, file);
-      free(own_name);
-      free(file);
     }
     if (entries) closedir(entries);
-    free(folder);
   }
-  free(part);
   list_sort(&files);
   return files;
 }
@@ -533,22 +476,18 @@ int command_has(const App *app, int argc, char **argv) {
     static const char *const formats[] = {"bin/", DESKTOP_FOLDER "/", DESKTOP_FOLDER "/"};
     static const char *const suffixes[] = {"", "", DESKTOP_SUFFIX};
     for (int i = 0; i < 3; i++) {
-      char *file = str_format("%s%s%s", formats[i], name, suffixes[i]);
+      const char *file = str_format("%s%s%s", formats[i], name, suffixes[i]);
       if (add_providers(table, &installed, &profiles, file)) found = true;
-      free(file);
     }
     StrList files = {0};
     if (!found) files = find_desktop_entries(&profiles, name);
     for (size_t i = 0; i < files.count; i++)
       if (add_providers(table, &installed, &profiles, files.items[i])) found = true;
-    list_free(&files);
   }
 
   table_print(table, &app->ui);
   int code = found ? FOUND : installed.failed ? ERROR : NOTHING;
   if (code == NOTHING) ui_error("no installed package provides \"%s\"", name);
-  list_free(&profiles);
-  installed_free(&installed);
   return code;
 }
 
@@ -605,8 +544,7 @@ static Results find_packages(const PackageList *packages, const StrList *words, 
     const Entry *entry = &packages->items[i];
     int order = kind == MATCHING ? (int)match_entry(entry, words) : count_edits(entry, words, kind);
     if (order < 0 || (kind == MATCHING && order == NO_MATCH)) continue;
-    if (results.count % 256 == 0)
-      results.items = mem_resize(results.items, results.count + 256, sizeof *results.items);
+    results.items = array_grow(results.items, results.count, sizeof *results.items);
     results.items[results.count++] = (Result){.entry = *entry, .order = order, .naming = rank_naming(entry, words)};
   }
   return results;
@@ -621,8 +559,6 @@ static void mark_installed(Results *results, const App *app, const PackageList *
   list_sort(&names);
   for (size_t i = 0; i < results->count; i++)
     results->items[i].installed = list_has_sorted(&names, results->items[i].entry.attr);
-  list_free(&names);
-  installed_free(&installed);
 }
 
 static int compare_results(const void *a, const void *b) {
@@ -674,13 +610,9 @@ static size_t parse_limit(const char *text) {
   return *end == '\0' && number > 0 ? (size_t)number : 0;
 }
 
-static char *join_words(const StrList *words) {
-  char *text = str_copy(words->items[0]);
-  for (size_t i = 1; i < words->count; i++) {
-    char *longer = str_format("%s %s", text, words->items[i]);
-    free(text);
-    text = longer;
-  }
+static const char *join_words(const StrList *words) {
+  const char *text = words->items[0];
+  for (size_t i = 1; i < words->count; i++) text = str_format("%s %s", text, words->items[i]);
   return text;
 }
 
@@ -738,17 +670,14 @@ int command_search(const App *app, int argc, char **argv) {
   if (!has_set) merge_duplicates(&results);
   if (results.count) qsort(results.items, results.count, sizeof *results.items, compare_results);
 
-  char *text = join_words(&words);
+  const char *text = join_words(&words);
   if (results.count == 0) ui_error("no package matches \"%s\"", text);
   else if (similar) ui_note("No match for \"%s\". Similar names:", text);
-  free(text);
   print_results(&results, limit, app);
   if (results.count > limit) ui_hint(&app->ui, "%zu more; use --all or --limit N", results.count - limit);
   if (!update) remind_update(&app->config);
-  int code = results.count ? FOUND : NOTHING;
-  free(results.items);
   packages_free(&packages);
-  return code;
+  return results.count ? FOUND : NOTHING;
 }
 
 /* ---- info, deps and deps-on ---- */
@@ -760,7 +689,7 @@ static Results find_similar(const PackageList *packages, const char *name, Kind 
     const Entry *entry = &packages->items[i];
     int edits = strcasecmp(entry_own_name(entry), name) == 0 ? 0 : count_word_edits(entry, name, kind);
     if (edits < 0 || strcmp(entry->attr, name) == 0) continue;
-    results.items = mem_resize(results.items, results.count + 1, sizeof *results.items);
+    results.items = array_grow(results.items, results.count, sizeof *results.items);
     results.items[results.count++] = (Result){.entry = *entry, .order = edits};
   }
   return results;
@@ -768,18 +697,13 @@ static Results find_similar(const PackageList *packages, const char *name, Kind 
 
 /* Says that there is no such package, with up to three similar names. */
 static void print_unknown(const char *name, const PackageList *packages) {
-  char *names = str_copy("");
+  const char *names = "";
   Results similar = find_similar(packages, name, SIMILAR);
   if (similar.count == 0) similar = find_similar(packages, name, SIMILAR_IN_SET);
   if (similar.count) qsort(similar.items, similar.count, sizeof *similar.items, compare_results);
-  for (size_t i = 0; i < similar.count && i < 3; i++) {
-    char *longer = str_format("%s%s%s", names, i ? ", " : "; similar names: ", similar.items[i].entry.attr);
-    free(names);
-    names = longer;
-  }
+  for (size_t i = 0; i < similar.count && i < 3; i++)
+    names = str_format("%s%s%s", names, i ? ", " : "; similar names: ", similar.items[i].entry.attr);
   ui_error("no package \"%s\"%s", name, names);
-  free(similar.items);
-  free(names);
 }
 
 /* Asks Nix about a package. Its store paths take most of the time: up to a second for a large one. */
@@ -802,8 +726,6 @@ static char *finish_info(const App *app, const char *name, const Running *runnin
     ui_error("%s", problem);
   }
   *code = rows ? NOTHING : ERROR;
-  free(rows);
-  free(problem);
   return NULL;
 }
 
@@ -823,40 +745,28 @@ static void rows_add_others(Rows *rows, const Installed *installed, const StrLis
     else if (!is_own && !is_part_of_profile(installed, path)) row = rows_add(rows, name.pname, name.version, "");
     if (row) list_add(&row->outputs, *name.output ? name.output : "out");
   }
-  store_names_free(names, paths->count);
-  if (own) store_names_free(own_names, own->count);
 }
 
 /* Nix's name for a package, split as in a store path: "python3.14-requests", not "requests". */
 static StoreName parse_full_name(const char *full_name) {
-  char *store_path = str_format("%032d-%s", 0, full_name);
-  StoreName name = store_name_parse(store_path);
-  free(store_path);
-  return name;
+  return store_name_parse(str_format("%032d-%s", 0, full_name));
 }
 
 /* The full name of a package that info.nix was asked about, or NULL. Prints nothing. */
-static char *finish_full_name(const Running *info) {
-  char *problem = NULL, *full_name = NULL;
-  char *rows = run_nix_file_finish(info, NULL, &problem), *rest = rows;
-  for (char *row; !full_name && (row = str_next(&rest, '\n'));) {
+static const char *finish_full_name(const Running *info) {
+  char *problem = NULL;
+  char *rest = run_nix_file_finish(info, NULL, &problem);
+  for (char *row; (row = str_next(&rest, '\n'));) {
     const char *field = str_next(&row, '\t');
-    if (row && strcmp(field, "fullname") == 0) full_name = str_copy(row);
+    if (row && strcmp(field, "fullname") == 0) return row;
   }
-  free(rows);
-  free(problem);
-  return full_name;
+  return NULL;
 }
 
 /* The pname in the store of a package that info.nix was asked about, else the name itself. */
-static char *finish_pname(const Running *info, const char *name) {
-  char *full_name = finish_full_name(info);
-  if (!full_name) return str_copy(name);
-  StoreName parsed = parse_full_name(full_name);
-  char *pname = str_copy(parsed.pname);
-  store_name_free(&parsed);
-  free(full_name);
-  return pname;
+static const char *finish_pname(const Running *info, const char *name) {
+  const char *full_name = finish_full_name(info);
+  return full_name ? parse_full_name(full_name).pname : name;
 }
 
 /* Asks for everything the profiles need, for find_users. */
@@ -876,7 +786,6 @@ static bool find_users(const Installed *installed, const Running *requisites, co
   for (size_t i = 0; i < closure.count; i++) {
     StoreName name = store_name_parse(closure.items[i]);
     if (strncmp(name.pname, pname, strlen(pname)) == 0) list_add(&candidates, closure.items[i]);
-    store_name_free(&name);
   }
   StoreName *names = store_names(&candidates);
   for (size_t i = 0; i < candidates.count; i++) {
@@ -884,17 +793,11 @@ static bool find_users(const Installed *installed, const Running *requisites, co
     if (!version || strcmp(names[i].version, version) == 0) list_add(&targets, candidates.items[i]);
     if (!list_has(versions, names[i].version)) list_add(versions, names[i].version);
   }
-  store_names_free(names, candidates.count);
   succeeded = succeeded && store_query("--referrers", &targets, &referrers);
   for (size_t i = 0; i < referrers.count; i++)
     if (list_has_sorted(&closure, referrers.items[i]) && !list_has_sorted(&targets, referrers.items[i]))
       list_add(&users, referrers.items[i]);
   rows_add_others(rows, installed, &users, NULL);
-  list_free(&users);
-  list_free(&referrers);
-  list_free(&targets);
-  list_free(&candidates);
-  list_free(&closure);
   return succeeded;
 }
 
@@ -903,15 +806,13 @@ static bool find_users(const Installed *installed, const Running *requisites, co
 static StrList files_in(const Package *package, const char *folder, const char *suffix) {
   StrList files = {0};
   for (size_t i = 0; i < package->paths.count; i++) {
-    char *path = str_format("%s/%s", package->paths.items[i], folder);
-    DIR *entries = opendir(path);
+    DIR *entries = opendir(str_format("%s/%s", package->paths.items[i], folder));
     for (struct dirent *entry; entries && (entry = readdir(entries));) {
       const char *end = strrchr(entry->d_name, '.');
       bool wanted = *entry->d_name != '.' && (!suffix || (end && strcmp(end, suffix) == 0));
       if (wanted && !list_has(&files, entry->d_name)) list_add(&files, entry->d_name);
     }
     if (entries) closedir(entries);
-    free(path);
   }
   list_sort(&files);
   return files;
@@ -928,7 +829,6 @@ static StrList query_paths(const App *app, const char *name, StrList *to_install
     if (row && strcmp(field, "path") == 0) list_add(&paths, row);
     if (row && to_install && strcmp(field, "install") == 0) list_add(to_install, row);
   }
-  free(rows);
   return paths;
 }
 
@@ -943,13 +843,11 @@ static const Package *find_exact(const App *app, const Installed *installed, con
     const Package *other = &installed->items[i];
     char *other_name = str_format("%s%s%s", other->pname, *other->version ? "-" : "", other->version);
     possible = strcmp(other_name, full_name) == 0;
-    free(other_name);
   }
   if (!possible) return NULL;
   StrList paths = query_paths(app, name, NULL, code);
   package = NULL;
   for (size_t i = 0; !package && i < paths.count; i++) package = installed_owner(installed, paths.items[i]);
-  list_free(&paths);
   return package;
 }
 
@@ -969,27 +867,21 @@ static void add_values(Table *table, const App *app, const char *field, const St
   enum { LABEL_WIDTH = 25, LEAST_WIDTH = 30 };
   size_t width = (size_t)(app->ui.width > LABEL_WIDTH + LEAST_WIDTH ? app->ui.width - LABEL_WIDTH : LEAST_WIDTH);
   size_t count = limit && values->count > limit ? limit : values->count;
-  char *line = str_copy("");
+  const char *line = "";
   for (size_t i = 0; i < count; i++) {
     const char *comma = i + 1 < values->count ? "," : "";
     if (*line && (size_t)(ui_width(line) + 1 + ui_width(values->items[i]) + ui_width(comma)) > width) {
       add_field(table, field, line);
       field = "";
-      *line = '\0';
+      line = "";
     }
-    char *longer = str_format("%s%s%s%s", line, *line ? " " : "", values->items[i], comma);
-    free(line);
-    line = longer;
+    line = str_format("%s%s%s%s", line, *line ? " " : "", values->items[i], comma);
   }
   if (*line) add_field(table, field, line);
-  free(line);
-  if (count == values->count) return;
-  char *more = str_format("%zu more; see: %s", values->count - count, command);
-  add_field(table, "", more);
-  free(more);
+  if (count < values->count) add_field(table, "", str_format("%zu more; see: %s", values->count - count, command));
 }
 
-/* Adds rows as "name version" values, and frees them. command shows them all if there are many;
+/* Adds rows as "name version" values. command shows them all if there are many;
  * NULL: there is none, so all are shown. */
 static void add_row_values(Table *table, const App *app, const char *field, Rows *rows, const char *command,
                            const char *name) {
@@ -998,18 +890,11 @@ static void add_row_values(Table *table, const App *app, const char *field, Rows
   StrList values = {0};
   for (size_t i = 0; i < rows->count; i++) {
     Row *row = &rows->items[i];
-    char *version = version_with_outputs(row), *dimmed = ui_dim(&app->ui, version);
-    char *value = str_format("%s%s%s", row->name, *version ? " " : "", dimmed);
-    free(version);
-    free(dimmed);
-    list_add(&values, value);
-    free(value);
+    const char *version = version_with_outputs(row);
+    list_add(&values, str_format("%s%s%s", row->name, *version ? " " : "", ui_dim(&app->ui, version)));
   }
   char *full_command = command ? str_format("n$ %s %s", command, name) : NULL;
   add_values(table, app, field, &values, command ? MOST_ON_TERMINAL : 0, full_command);
-  free(full_command);
-  list_free(&values);
-  rows_free(rows);
 }
 
 /* Whether another package's copy of one of its commands or desktop entries is used. */
@@ -1020,14 +905,10 @@ static bool has_hidden_files(const Installed *installed, const Package *package)
   for (int i = 0; i < 2; i++) {
     StrList files = files_in(package, folders[i], suffixes[i]);
     for (size_t j = 0; j < files.count && !hidden; j++) {
-      char *file = str_format("%s/%s", folders[i], files.items[j]);
-      const Package *provider = find_provider(installed, &profiles, file);
+      const Package *provider = find_provider(installed, &profiles, str_format("%s/%s", folders[i], files.items[j]));
       hidden = provider && provider != package;
-      free(file);
     }
-    list_free(&files);
   }
-  list_free(&profiles);
   return hidden;
 }
 
@@ -1037,26 +918,16 @@ static void add_files(Table *table, const App *app, const Installed *installed, 
   StrList profiles = profiles_by_use(installed), files = files_in(package, folder, suffix);
   StrList used = {0}, hidden = {0};
   for (size_t i = 0; i < files.count; i++) {
-    char *file = str_format("%s/%s", folder, files.items[i]);
-    const Package *provider = find_provider(installed, &profiles, file);
+    const Package *provider = find_provider(installed, &profiles, str_format("%s/%s", folder, files.items[i]));
     list_add(provider && provider != package ? &hidden : &used, files.items[i]);
     if (provider && !list_has(users, provider->paths.items[0])) list_add(users, provider->paths.items[0]);
-    free(file);
   }
-  char *hidden_field = str_format("hidden %s", field);
   add_values(table, app, field, &used, 0, NULL);
-  add_values(table, app, hidden_field, &hidden, 0, NULL);
-  free(hidden_field);
-  list_free(&hidden);
-  list_free(&used);
-  list_free(&files);
-  list_free(&profiles);
+  add_values(table, app, str_format("hidden %s", field), &hidden, 0, NULL);
 }
 
 static void add_size(Table *table, const App *app, const char *field, long long bytes) {
-  char *size = app->ui.terminal ? ui_size(bytes) : str_format("%lld", bytes);
-  add_field(table, field, size);
-  free(size);
+  add_field(table, field, app->ui.terminal ? ui_size(bytes) : str_format("%lld", bytes));
 }
 
 /* What only an installed package has: files, other versions, store paths and dependencies. */
@@ -1072,7 +943,6 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
                       : has_hidden_files(installed, other) ? "hidden version" : "other version";
     add_field(table, field, other->version);
   }
-  list_free(&providers);
 
   for (size_t i = 0; i < package->paths.count; i++) add_field(table, "path", package->paths.items[i]);
   add_size(table, app, "size", package->size);
@@ -1087,9 +957,6 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
     rows_add_others(&rows, installed, &needed, &package->paths);
     add_row_values(table, app, "depends on", &rows, "deps", name);
   }
-  list_free(&closure);
-  list_free(&sizes);
-  list_free(&needed);
   return succeeded;
 }
 
@@ -1097,11 +964,9 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
  * python3Packages.requests is "python3.14-requests". */
 static const Package *find_by_full_name(const App *app, const Installed *installed, const char *name) {
   Running info = start_info(app, name, false);
-  char *full_name = finish_full_name(&info);
+  const char *full_name = finish_full_name(&info);
   int code = FOUND;
-  const Package *package = full_name ? find_exact(app, installed, name, full_name, &code) : NULL;
-  free(full_name);
-  return package;
+  return full_name ? find_exact(app, installed, name, full_name, &code) : NULL;
 }
 
 /* Adds the versions that are in the store only because other packages need them. */
@@ -1119,7 +984,6 @@ static void add_other_versions(Table *table, const App *app, const Installed *in
     if (!in_profile && *versions->items[i]) list_add(&others, versions->items[i]);
   }
   add_values(table, app, "non-profile versions", &others, 0, NULL);
-  list_free(&others);
 }
 
 int command_info(const App *app, int argc, char **argv) {
@@ -1137,7 +1001,6 @@ int command_info(const App *app, int argc, char **argv) {
   if (rows && !*rows) {
     package = listed;
     if (package->attribute && strcmp(package->attribute, name) != 0) {
-      free(rows);
       info = start_info(app, package->attribute, false);
       rows = finish_info(app, package->attribute, &info, true, &code);
       if (rows && *rows) name = package->attribute;
@@ -1150,7 +1013,6 @@ int command_info(const App *app, int argc, char **argv) {
       RunResult unused = run_finish(&requisites, NULL);
       run_result_free(&unused);
     }
-    installed_free(&installed);
     return code;
   }
 
@@ -1172,16 +1034,12 @@ int command_info(const App *app, int argc, char **argv) {
   }
   if (described_by_nix) {
     const char *input_end = strchr(name, '#');
-    char *from = input_end ? str_format("flake input %.*s", (int)(input_end - name), name) : str_copy("nixpkgs");
-    add_field(table, "from", from);
-    free(from);
+    add_field(table, "from", input_end ? str_format("flake input %.*s", (int)(input_end - name), name) : "nixpkgs");
   } else {
     version = package->version;
     if (*version) add_field(table, "version", version);
     bool is_nixpkgs = strcmp(package->input, "nixpkgs") == 0;
-    char *from = str_format("%s%s", is_nixpkgs ? "" : "flake input ", package->input);
-    if (*package->input) add_field(table, "from", from);
-    free(from);
+    if (*package->input) add_field(table, "from", str_format("%s%s", is_nixpkgs ? "" : "flake input ", package->input));
   }
 
   if (!package) package = find_exact(app, &installed, name, full_name, &code);
@@ -1199,16 +1057,12 @@ int command_info(const App *app, int argc, char **argv) {
   if (package && strcmp(package->version, version) != 0 && strcmp(package->version, described.version) != 0)
     add_field(table, "installed version", package->version);
   add_other_versions(table, app, &installed, pname, &versions);
-  list_free(&versions);
-  store_name_free(&described);
   if (package && !add_installed_fields(table, app, &installed, package, name)) code = ERROR;
   add_row_values(table, app, "build dependencies", &build, NULL, name);
   add_row_values(table, app, "dependents", &users, "deps-on", name);
   table_print(table, &app->ui);
   if (!package && listed && listed->attribute)
     ui_hint(&app->ui, "The installed %s is another package: %s", listed->pname, listed->attribute);
-  installed_free(&installed);
-  free(rows);
   return code;
 }
 
@@ -1222,16 +1076,12 @@ static int query_other(const App *app, const Installed *installed, const char *n
   for (size_t i = 0; i < paths->count; i++) {
     const Package *package = installed_owner(installed, paths->items[i]);
     if (!package) continue;
-    list_free(&to_install);
-    list_free(paths);
+    *paths = (StrList){0};
     for (size_t j = 0; j < package->paths.count; j++) list_add(paths, package->paths.items[j]);
     return store_query("--references", paths, needed) ? FOUND : ERROR;
   }
   /* The other outputs, such as dev and debug, need more than the package does when it runs. */
-  if (to_install.count) {
-    list_free(paths);
-    *paths = to_install;
-  }
+  if (to_install.count) *paths = to_install;
   if (paths->count) return cache_query("--references", paths, name, needed) ? FOUND : ERROR;
   ui_error("%s has no store path on this system", name);
   return ERROR;
@@ -1259,9 +1109,6 @@ int command_deps(const App *app, int argc, char **argv) {
     }
   }
   rows_print(&rows, app);
-  list_free(&needed);
-  list_free(&paths);
-  installed_free(&installed);
   return code;
 }
 
@@ -1274,7 +1121,7 @@ int command_deps_on(const App *app, int argc, char **argv) {
   StrList versions = {0};
   Running requisites = start_requisites(&installed);
   Running info = package ? (Running){0} : start_info(app, name, false); /* meanwhile */
-  char *pname = package ? str_copy(package->pname) : finish_pname(&info, name);
+  const char *pname = package ? package->pname : finish_pname(&info, name);
   bool succeeded = find_users(&installed, &requisites, pname, package ? package->version : NULL, &rows, &versions) &&
                    !installed.failed;
 
@@ -1282,9 +1129,6 @@ int command_deps_on(const App *app, int argc, char **argv) {
   if (code == NOTHING && (versions.count || package)) ui_error("no installed package needs %s", name);
   else if (code == NOTHING) ui_error("nothing installed contains \"%s\"", name);
   rows_print(&rows, app);
-  free(pname);
-  list_free(&versions);
-  installed_free(&installed);
   return code;
 }
 
@@ -1303,13 +1147,9 @@ static bool change_setting(const char *value, char **setting, bool *is_default) 
                                     "metadata", "--no-write-lock-file", flake, NULL});
   bool usable = result.status == 0;
   if (usable) {
-    free(*setting);
     *setting = flake;
   } else {
-    char *reason = run_nix_error(&result);
-    ui_error("cannot use %s: %s", flake, reason);
-    free(reason);
-    free(flake);
+    ui_error("cannot use %s: %s", flake, run_nix_error(&result));
   }
   run_result_free(&result);
   return usable;
@@ -1334,7 +1174,6 @@ int command_config(const App *app, int argc, char **argv) {
     ui_error("cannot write the settings: %s", strerror(errno));
     valid = false;
   }
-  config_free(&config);
   if (!valid) return ERROR;
 
   config = config_load(); /* with the defaults filled in */
@@ -1346,6 +1185,5 @@ int command_config(const App *app, int argc, char **argv) {
     table_add(table, (const char *[]){"nixpkgs", config.nixpkgs, config.nixpkgs_is_default ? is_default : ""}, NULL);
   table_print(table, &app->ui);
   if (nixpkgs) ui_hint(&app->ui, "To read its packages, run: n$ search --update");
-  config_free(&config);
   return FOUND;
 }

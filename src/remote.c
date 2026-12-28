@@ -81,7 +81,6 @@ static char *find_in_listing(const char *listing, const char *revision) {
     while (start > listing && start[-1] != '>') start--;
     if (*end == '/' && end[1] == '<') folder = str_format("%.*s", (int)(end + 1 - start), start);
   }
-  free(wanted);
   return folder;
 }
 
@@ -98,16 +97,12 @@ static RemoteStatus find_release(const char *listing_url, const char *version, c
   RemoteStatus status = REMOTE_OK;
   for (size_t i = 0; status == REMOTE_OK && !*folder && i < sizeof places / sizeof *places; i++) {
     char *place = str_format(places[i], series, series); /* some use only the first */
-    char *url = str_format("%s%s", listing_url, place);
     Buffer listing = {0};
-    status = download(url, &listing, problem, NULL);
+    status = download(str_format("%s%s", listing_url, place), &listing, problem, NULL);
     char *text = buffer_text(&listing);
     if (status == REMOTE_OK) *folder = find_in_listing(text, remote_revision(version));
     free(text);
-    free(url);
-    free(place);
   }
-  free(series);
   if (status == REMOTE_NOT_PUBLISHED) return REMOTE_FAILED; /* a listing always exists */
   if (status == REMOTE_OK && !*folder) {
     *problem = str_copy("this revision was never released");
@@ -251,10 +246,6 @@ RemoteStatus remote_packages(const char *version, char **rows, char **problem, P
       status = REMOTE_FAILED;
     }
     free(packed.text);
-    free(url);
   }
-  free(folder);
-  free(files);
-  free(listing);
   return status;
 }

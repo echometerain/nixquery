@@ -117,6 +117,7 @@ static int min(int a, int b) {
 /* Optimal string alignment, keeping the last three rows of the table. */
 static int distance(const char *a, size_t a_length, const char *b, size_t b_length) {
   size_t width = b_length + 1;
+  /* Not from the arena: a search does this for every package. */
   int *rows = mem_resize(NULL, 3 * width, sizeof *rows);
   int *before = rows, *previous = rows + width, *current = rows + 2 * width;
   for (size_t j = 0; j < width; j++) current[j] = (int)j;

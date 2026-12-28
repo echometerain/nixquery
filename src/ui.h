@@ -39,7 +39,7 @@ typedef struct Table Table;
 Table *table_new(size_t columns);
 void table_add(Table *table, const char *const cells[], const char *detail); /* detail: second line, or NULL */
 void table_heading(Table *table, const char *text); /* above the rows added next; for a terminal */
-void table_print(Table *table, const Ui *ui); /* prints and frees */
+void table_print(const Table *table, const Ui *ui);
 
 char *ui_size(long long bytes); /* such as "4.9 MiB" */
 char *ui_dim(const Ui *ui, const char *text); /* less bright, if colour is used */

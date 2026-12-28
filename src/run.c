@@ -130,7 +130,7 @@ Running run_nix_file_start(const char *file, const NixArg *args, size_t count) {
     "nix-instantiate", "--option", "extra-experimental-features", "nix-command flakes", "--eval", "--raw", path,
   };
   size_t length = sizeof fixed / sizeof *fixed;
-  const char **argv = mem_resize(NULL, length + 3 * count + 1, sizeof *argv);
+  const char **argv = arena_alloc(length + 3 * count + 1, sizeof *argv);
   memcpy(argv, fixed, sizeof fixed);
   for (size_t i = 0; i < count; i++) {
     argv[length++] = "--argstr";
@@ -139,21 +139,15 @@ Running run_nix_file_start(const char *file, const NixArg *args, size_t count) {
   }
   argv[length] = NULL;
   /* Unfree packages have no store path unless they are allowed. */
-  Running running = start((char *const *)argv, true);
-  free(argv);
-  free(path);
-  return running;
+  return start((char *const *)argv, true);
 }
 
 char *run_nix_file_finish(const Running *running, const Watcher *watcher, char **error) {
   RunResult result = run_finish(running, watcher);
-  if (result.status == 0) {
-    free(result.error);
-    return result.out;
-  }
-  *error = run_nix_error(&result);
+  char *text = result.status == 0 ? str_copy(result.out) : NULL;
+  if (!text) *error = run_nix_error(&result);
   run_result_free(&result);
-  return NULL;
+  return text;
 }
 
 char *run_nix_file(const char *file, const NixArg *args, size_t count, char **error) {

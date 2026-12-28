@@ -18,7 +18,6 @@ static void use_profiles(const char *a, const char *b, const char *c, const char
   char *list = str_format("%s/profiles/%s:%s/profiles/%s:%s/profiles/%s:%s/profiles/%s:%s/profiles/%s",
                           base, a, base, b, base, c, base, d, base, e);
   setenv("NIXQUERY_PROFILES", list, 1);
-  free(list);
 }
 
 static const Package *find(const Installed *installed, const char *pname, const char *version) {
@@ -39,8 +38,6 @@ static void check_find(const Installed *installed, const char *name, const char 
   if (found) CHECK_STR(found->paths.items[0], path);
   CHECK(others.count == other_count);
   CHECK(!list_has(&others, path));
-  free(path);
-  list_free(&others);
 }
 
 static void test_nothing_known(void) {
@@ -51,7 +48,6 @@ static void test_nothing_known(void) {
   char *identity = str_format("%s/store/" HASH "01-system-path:%s/store/" HASH "02-user-environment:%s/store/"
                               HASH "05-user-environment", base, base, base);
   CHECK_STR(all.identity, identity);
-  free(identity);
 
   const Package *jq = find(&all, "jq", "1.8.2");
   CHECK(jq && jq->paths.count == 2 && jq->origin == FROM_SYSTEM && jq->mark == MARK_UNKNOWN);
@@ -76,15 +72,12 @@ static void test_nothing_known(void) {
 
   char *path = store(HASH "11-jq-1.8.2-man");
   CHECK(installed_owner(&all, path) == jq);
-  free(path);
   CHECK(installed_owner(&all, "/nowhere") == NULL);
-  installed_free(&all);
 
   /* Both firefox packages automatic or unknown: the first profile's. */
   use_profiles("system", "user", "missing", "missing", "missing");
   all = installed_load(&(Known){0});
   check_find(&all, "firefox", HASH "13-firefox-162.0.1", 1);
-  installed_free(&all);
 }
 
 static void test_known(void) {
@@ -106,7 +99,6 @@ static void test_known(void) {
   Package *system_firefox = (Package *)find(&all, "firefox", "162.0.1");
   system_firefox->attribute = str_copy("firefox");
   check_find(&all, "firefox", HASH "13-firefox-162.0.1", 1);
-  free(system_firefox->attribute);
   system_firefox->attribute = str_copy("firefox-esr");
   check_find(&all, "firefox-esr", HASH "13-firefox-162.0.1", 0);
   check_find(&all, "firefox", HASH "20-firefox-163.0", 1);
@@ -121,7 +113,6 @@ static void test_known(void) {
   Installed again = installed_load(&known);
   Buffer rows_again = {0};
   installed_rows(&again, &rows_again);
-  installed_free(&all);
   all = installed_load(&(Known){.system = true, .manual = known.manual});
   Buffer expected = {0};
   installed_rows(&all, &expected);
@@ -132,13 +123,9 @@ static void test_known(void) {
   Installed other = installed_load(&known);
   CHECK(other.count == 2 && find(&other, "foo", "1.0"));
 
-  installed_free(&other);
-  installed_free(&again);
-  installed_free(&all);
   free(rows.text);
   free(rows_again.text);
   free(expected.text);
-  known_free(&known);
 }
 
 /* Packages of the configuration that no profile refers to. */
@@ -153,10 +140,7 @@ static void test_hidden(void) {
     str_format("system\t%s/store/" HASH "45-deleted-1.0", base),
     str_format("system\t%s/store/" HASH "12-ripgrep-15.2.0", base), /* is in a profile after all */
   };
-  for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
-    list_add(&known.unused, rows[i]);
-    free(rows[i]);
-  }
+  for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) list_add(&known.unused, rows[i]);
   list_add(&known.manual, "firefox-150.0");
 
   Installed all = installed_load(&known);
@@ -170,7 +154,6 @@ static void test_hidden(void) {
   use_profiles("system", "missing", "missing", "missing", "missing");
   Installed system_only = installed_load(&known);
   check_find(&system_only, "firefox", HASH "13-firefox-162.0.1", 1);
-  installed_free(&system_only);
 
   /* Read back, unless it has been garbage-collected since. */
   Buffer written = {0};
@@ -183,19 +166,13 @@ static void test_hidden(void) {
   Installed again = installed_load(&known);
   busybox = find(&again, "busybox", "1.36");
   CHECK(again.count == all.count && busybox && busybox->hidden);
-  installed_free(&again);
   char *path = store(HASH "44-firefox-150.0"), *moved = str_format("%s.moved", path);
   CHECK(rename(path, moved) == 0);
   again = installed_load(&known);
   CHECK(again.count == all.count - 1 && !find(&again, "firefox", "150.0"));
   CHECK(rename(moved, path) == 0);
 
-  free(moved);
-  free(path);
   free(written.text);
-  installed_free(&again);
-  installed_free(&all);
-  known_free(&known);
 }
 
 /* What nix profile notes down. */
@@ -217,9 +194,7 @@ static void test_manifest(void) {
   CHECK_STR(all.items[0].set, "kdePackages");
   CHECK_STR(all.items[1].input, "github:x/y");
   CHECK_STR(all.items[1].set, "");
-  installed_free(&all);
   unlink(path);
-  free(path);
 }
 
 int main(void) {
@@ -228,13 +203,10 @@ int main(void) {
   base = realpath(made, NULL);
   char *command = str_format("\"$TEST_DIR/fake-store.sh\" '%s'", base);
   CHECK(system(command) == 0);
-  free(command);
   char *path = str_format("%s/stub:%s", getenv("TEST_DIR"), getenv("PATH"));
   setenv("PATH", path, 1);
-  free(path);
   char *store_folder = str_format("%s/store", base);
   setenv("NIX_STORE_DIR", store_folder, 1);
-  free(store_folder);
 
   test_nothing_known();
   test_known();
@@ -243,7 +215,6 @@ int main(void) {
 
   command = str_format("rm -r '%s'", base);
   CHECK(system(command) == 0);
-  free(command);
   free(base);
   return TEST_RESULT();
 }
