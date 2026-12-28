@@ -31,25 +31,18 @@ static void explain_unknown_marks(const App *app) {
 }
 
 static bool add_dependencies(Rows *rows, Installed *installed, const char *pattern) {
-  StrList paths = {0}, chosen = {0}, sizes = {0};
   Running running = installed_closure_start(installed);
-  installed_closure_finish(installed, &running);
+  if (!installed_closure_finish(installed, &running)) return false;
   const Closure *closure = &installed->closure;
-  bool succeeded = closure->known || store_query("--requisites", &installed->profiles, &paths);
-  for (size_t i = 0; i < closure->count; i++) list_add(&paths, closure->items[i].path);
-  for (size_t i = 0; i < paths.count; i++) {
-    const char *path = paths.items[i];
-    if (is_part_of_profile(installed, path) || installed_owner(installed, path)) continue;
-    StoreName name = store_name_parse(path);
-    if (!pattern || match_pattern(name.pname, pattern)) list_add(&chosen, path);
+  for (size_t i = 0; i < closure->count; i++) {
+    const StorePath *item = &closure->items[i];
+    if (is_part_of_profile(installed, item->path) || installed_owner(installed, item->path)) continue;
+    StoreName name = store_name_parse(item->path);
+    if (pattern && !match_pattern(name.pname, pattern)) continue;
+    if (store_name_ambiguous(item->path)) store_name_from_deriver(item->path, item->deriver, &name);
+    rows_add(rows, name.pname, name.version, DEPENDENCY)->size = item->size;
   }
-  Running size_query = closure->known ? (Running){0} : store_query_start("--size", &chosen);
-  StoreName *names = store_names(&chosen, closure); /* meanwhile */
-  succeeded = store_query_finish(&size_query, &sizes) && succeeded;
-  for (size_t i = 0; succeeded && i < chosen.count && (closure->known || i < sizes.count); i++)
-    rows_add(rows, names[i].pname, names[i].version, DEPENDENCY)->size =
-      closure->known ? closure_find(closure, chosen.items[i])->size : atoll(sizes.items[i]);
-  return succeeded;
+  return true;
 }
 
 /* A flake input other than nixpkgs, else what installed the package. */

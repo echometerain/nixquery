@@ -32,7 +32,7 @@ typedef struct {
   char *identity;   /* the resolved profiles, joined by ':' */
   char *managed;    /* the parts that a configuration makes: system profiles and home-manager-path */
   bool failed;      /* Nix could not be asked; the reason has been printed */
-  Closure closure;  /* of the profiles; only known if they had to be read, or after installed_closure_finish */
+  Closure closure;  /* of the profiles; empty unless they had to be read, or installed_closure_finish was called */
 } Installed;
 
 /* The active profiles, resolved, joined by ':'. Does not run Nix. */
@@ -48,10 +48,10 @@ void installed_rows(const Installed *installed, Buffer *rows); /* for the cache 
  * over, and may be NULL. */
 const Package *installed_find(const Installed *installed, const char *name, StrList *others);
 
-/* Sets installed->closure, in two steps. If it is not known afterwards, ask nix-store. Finish it before
- * other programs: its answer is long, and Nix waits until it is read. */
+/* Sets installed->closure, in two steps. Finish it before other programs: its answer is long, and Nix
+ * waits until it is read. Prints an error and returns false on failure. */
 Running installed_closure_start(const Installed *installed);
-void installed_closure_finish(Installed *installed, const Running *running);
+bool installed_closure_finish(Installed *installed, const Running *running);
 
 /* The package that has this store path, or NULL. */
 const Package *installed_owner(const Installed *installed, const char *store_path);
@@ -63,11 +63,9 @@ bool is_part_of_profile(const Installed *installed, const char *path);
  * closure does not have. */
 StoreName *store_names(const StrList *paths, const Closure *closure);
 
-/* nix-store -q OPTION PATHS. Prints an error and returns false on failure. */
-bool store_query(const char *option, const StrList *paths, StrList *result);
-Running store_query_start(const char *option, const StrList *paths); /* the same in two steps */
-bool store_query_finish(const Running *running, StrList *result);
+/* What the paths refer to, without the rest of their closure. Prints an error and returns false on failure. */
+bool store_references(const StrList *paths, StrList *result);
 /* The same from cache.nixos.org, for the store paths of the package called name. */
-bool cache_query(const char *option, const StrList *paths, const char *name, StrList *result);
+bool cache_references(const StrList *paths, const char *name, StrList *result);
 
 #endif

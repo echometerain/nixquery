@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for nix: "search", "flake metadata" and "path-info". STUB_FAIL=search or path-info makes
-# that one fail; path-info-format gives JSON of another layout, and path-info-partial leaves a path out.
+# that one fail; path-info-old is like Nix before 2.33, without --json-format; path-info-format gives JSON of
+# an unknown layout, and path-info-partial leaves a path out.
 [ -n "${STUB_LOG:-}" ] && echo "nix $*" >> "$STUB_LOG"
 while [ $# -gt 0 ]; do
   case $1 in
@@ -16,26 +17,33 @@ case "$1 $2" in
     exec sh "$TEST_DIR/data/make-packages.sh" search ;;
   path-info*)
     case " ${STUB_FAIL:-} " in
-      *" path-info "*) echo "error: unrecognised flag '--json-format'" >&2; exit 1 ;;
+      *" path-info "*) echo "error: path-info failed" >&2; exit 1 ;;
       *" path-info-format "*) echo '{"info":[],"version":9}'; exit 0 ;;
     esac
     shift
+    layout=1
     while [ $# -gt 0 ]; do
-      case $1 in --json-format) shift 2 ;; --*) shift ;; *) break ;; esac
+      case $1 in --json-format) layout=$2; shift 2 ;; --*) shift ;; *) break ;; esac
     done
+    case "$layout ${STUB_FAIL:-} " in
+      1*" path-info-old "*) folder=$NIX_STORE_DIR/ start='{' end='}' ;;
+      2*" path-info-old "*) echo "error: unrecognised flag '--json-format'" >&2; exit 1 ;;
+      2*) folder= start='{"info":{' end='},"version":2}' ;;
+      *) echo "error: '--json' without '--json-format'" >&2; exit 1 ;;
+    esac
     paths=$(STUB_LOG='' "$TEST_DIR/stub/nix-store" -q --requisites "$@") || exit 1
     case " ${STUB_FAIL:-} " in *" path-info-partial "*) paths=$(echo "$paths" | grep -v openssl-3.5.1$) ;; esac
     comma=
-    printf '{"info":{'
+    printf %s "$start"
     for path in $paths; do
       name=${path##*/}
-      deriver=null references=$(sed 's/.*/"&"/' "$NIX_STORE_DIR/.refs/$name" | paste -sd , -)
-      [ -e "$NIX_STORE_DIR/.derivers/$name" ] && deriver="\"$(sed 's|.*/||' "$NIX_STORE_DIR/.derivers/$name")\""
-      printf '%s"%s":{"deriver":%s,"narSize":%s,"references":[%s]}' "$comma" "$name" "$deriver" \
+      deriver=null references=$(sed "s|.*|\"$folder&\"|" "$NIX_STORE_DIR/.refs/$name" | paste -sd , -)
+      [ -e "$NIX_STORE_DIR/.derivers/$name" ] && deriver="\"$(sed "s|.*/|$folder|" "$NIX_STORE_DIR/.derivers/$name")\""
+      printf '%s"%s":{"deriver":%s,"narSize":%s,"references":[%s]}' "$comma" "$folder$name" "$deriver" \
         "$(STUB_LOG='' "$TEST_DIR/stub/nix-store" -q --size "$path")" "$references"
       comma=,
     done
-    echo '},"version":2}'
+    echo "$end"
     exit 0 ;;
   "flake metadata")
     for word; do [ "$word" = /missing ] && { echo "error: path '/missing' does not exist" >&2; exit 1; }; done

@@ -7,7 +7,7 @@
 #include "run.h"
 #include "str.h"
 
-/* Everything that some store paths need, read with one "nix path-info" instead of a nix-store for each question. */
+/* Everything that some store paths need, read with one "nix path-info". */
 
 typedef struct {
   char *path;
@@ -19,12 +19,13 @@ typedef struct {
 
 typedef struct {
   StorePath *items; /* sorted by path */
-  size_t count;
-  bool known; /* false: Nix did not give a usable answer, so ask nix-store */
+  size_t count; /* 0 if it was not read */
 } Closure;
 
 Running closure_start(const StrList *paths);
-Closure closure_finish(const Running *running); /* prints nothing on failure */
+/* For the same paths. Prints an error and returns false on failure. */
+bool closure_finish(const Running *running, const StrList *paths, Closure *closure);
+bool closure_load(const StrList *paths, Closure *closure); /* both steps */
 
 const StorePath *closure_find(const Closure *closure, const char *path); /* or NULL */
 bool closure_has_all(const Closure *closure, const StrList *paths);

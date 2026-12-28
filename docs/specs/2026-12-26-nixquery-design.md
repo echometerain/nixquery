@@ -245,9 +245,9 @@ this data is not stored.
 Meanwhile one `nix path-info --json --recursive` reads the references, size and deriver of everything
 the profiles need. `dependents`, `depends on` and `with dependencies` are worked out from that, because
 a `nix-store` for each question takes longer in all: `info firefox` took 0.5 s instead of 0.26 s. It asks for `--json-format 2`, as the
-default layout may change. If the answer cannot be used, for example because Nix is older than 2.33,
-`nix-store` is asked instead, with several questions at the same time. It is also asked about hidden
-packages, which no profile needs. `deps-on` works the same way.
+default layout may change. Nix before 2.33 refuses that option, so it is asked again without it, and gives
+the same data in layout 1. If the answer cannot be used, that is an error. A second `nix path-info` is needed
+only for a hidden package that nothing in the profiles needs. `deps-on` works the same way.
 
 An installed package is recognised by its attribute. Its store path is worked out only if an
 installed package has the same name and version but another attribute (`utillinux` for
@@ -404,9 +404,9 @@ Each one that exists is used, in this order. Duplicate targets are skipped.
 | `/nix/var/nix/profiles/default` | everywhere | no |
 
 The references of the resolved profile are its packages. They come from the same `nix path-info` as
-for `info`, or from `nix-store` if that fails. After a rebuild the profiles are read twice, before and
-after the configuration is evaluated, but Nix is asked only once. Hidden packages are in no profile, so
-`nix-store` is always asked about them. `list --deps` uses one `nix path-info` too. A
+for `info`. After a rebuild the profiles are read twice, before and after the configuration is evaluated,
+but Nix is asked about them only once. Hidden packages that nothing in the profiles needs are asked about
+together, with another `nix path-info`. `list --deps` uses one `nix path-info` too. A
 reference named `home-manager-path` is a bundle, so it is replaced by its own
 references. Generated entries such as `env-manifest.nix` are ignored.
 

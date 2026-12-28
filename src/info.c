@@ -38,9 +38,9 @@ static char *finish_info(const App *app, const char *name, const Running *runnin
 }
 
 /* Adds each store path under the name it is known by, except those of the package that has the
- * paths own (may be NULL). */
-static void rows_add_others(Rows *rows, const Installed *installed, const StrList *paths, const StrList *own) {
-  const Closure *closure = &installed->closure;
+ * paths own (may be NULL). closure: see store_names. */
+static void rows_add_others(Rows *rows, const Installed *installed, const Closure *closure, const StrList *paths,
+                            const StrList *own) {
   StoreName *names = store_names(paths, closure), *own_names = own ? store_names(own, closure) : NULL;
   for (size_t i = 0; i < paths->count; i++) {
     const char *path = paths->items[i];
@@ -78,35 +78,16 @@ static const char *finish_pname(const Running *info, const char *name) {
   return full_name ? parse_full_name(full_name).pname : name;
 }
 
-/* Waits for a program whose answer is not needed. */
-static void discard(const Running *running) {
-  if (!running->child) return;
-  RunResult unused = run_finish(running, NULL);
-  run_result_free(&unused);
-}
-
-/* running: from installed_closure_start. Returns nix-store listing all that the profiles need, for
- * find_users, if the closure is not known; else nothing. */
-static Running finish_closure(Installed *installed, const Running *running) {
-  installed_closure_finish(installed, running);
-  return installed->closure.known || installed->failed ? (Running){0}
-                                                       : store_query_start("--requisites", &installed->profiles);
-}
-
-/* Adds the packages in the active profiles, and their dependencies, that need this one.
- * requisites: from finish_closure. version may be NULL: any.
- * versions gets all versions of it that are there. */
-static bool find_users(const Installed *installed, const Running *requisites, const char *pname, const char *version,
-                       Rows *rows, StrList *versions) {
+/* Adds the packages in the active profiles, and their dependencies, that need this one, if the closure
+ * could be read. version may be NULL: any. versions gets all versions of it that are there. */
+static void find_users(const Installed *installed, const char *pname, const char *version, Rows *rows,
+                       StrList *versions) {
   const Closure *closure = &installed->closure;
-  StrList paths = {0}, candidates = {0}, targets = {0}, referrers = {0}, users = {0};
-  bool succeeded = closure->known || store_query_finish(requisites, &paths);
-  for (size_t i = 0; i < closure->count; i++) list_add(&paths, closure->items[i].path);
-  list_sort(&paths);
+  StrList candidates = {0}, targets = {0}, referrers = {0}, users = {0};
   /* Every output counts, also those that are only a dependency. */
-  for (size_t i = 0; i < paths.count; i++) {
-    StoreName name = store_name_parse(paths.items[i]);
-    if (strncmp(name.pname, pname, strlen(pname)) == 0) list_add(&candidates, paths.items[i]);
+  for (size_t i = 0; i < closure->count; i++) {
+    StoreName name = store_name_parse(closure->items[i].path);
+    if (strncmp(name.pname, pname, strlen(pname)) == 0) list_add(&candidates, closure->items[i].path);
   }
   StoreName *names = store_names(&candidates, closure);
   for (size_t i = 0; i < candidates.count; i++) {
@@ -114,13 +95,10 @@ static bool find_users(const Installed *installed, const Running *requisites, co
     if (!version || strcmp(names[i].version, version) == 0) list_add(&targets, candidates.items[i]);
     if (!list_has(versions, names[i].version)) list_add(versions, names[i].version);
   }
-  if (closure->known) closure_referrers(closure, &targets, &referrers);
-  else succeeded = succeeded && store_query("--referrers", &targets, &referrers);
+  closure_referrers(closure, &targets, &referrers);
   for (size_t i = 0; i < referrers.count; i++)
-    if (list_has_sorted(&paths, referrers.items[i]) && !list_has_sorted(&targets, referrers.items[i]))
-      list_add(&users, referrers.items[i]);
-  rows_add_others(rows, installed, &users, NULL);
-  return succeeded;
+    if (!list_has_sorted(&targets, referrers.items[i])) list_add(&users, referrers.items[i]);
+  rows_add_others(rows, installed, closure, &users, NULL);
 }
 
 /* Adds the names of the files in a folder of the package, without hidden ones such as
@@ -252,47 +230,9 @@ static void add_size(Table *table, const App *app, const char *field, long long 
   add_field(table, field, app->ui.terminal ? ui_size(bytes) : str_format("%lld", bytes));
 }
 
-/* What an installed package needs: nix-store, if the closure of the profiles does not have it. That
- * is so for a hidden package, which is in no profile. */
-typedef struct {
-  Running requisites, references;
-} PackageNeeds;
-
-static PackageNeeds start_package_needs(const Closure *closure, const Package *package) {
-  if (closure_has_all(closure, &package->paths)) return (PackageNeeds){0};
-  return (PackageNeeds){
-    .requisites = store_query_start("--requisites", &package->paths),
-    .references = store_query_start("--references", &package->paths),
-  };
-}
-
-/* total gets the size of the package with everything it needs, and references what it refers to. */
-static bool finish_package_needs(const PackageNeeds *running, const Closure *closure, const Package *package,
-                                 long long *total, StrList *references) {
-  if (!running->requisites.child) {
-    *total = closure_size(closure, &package->paths);
-    closure_references(closure, &package->paths, references);
-    return true;
-  }
-  StrList requisites = {0}, sizes = {0};
-  if (!store_query_finish(&running->requisites, &requisites)) {
-    discard(&running->references);
-    return false;
-  }
-  Running size_query = store_query_start("--size", &requisites);
-  if (!store_query_finish(&running->references, references)) {
-    discard(&size_query);
-    return false;
-  }
-  bool succeeded = store_query_finish(&size_query, &sizes);
-  for (size_t i = 0; i < sizes.count; i++) *total += atoll(sizes.items[i]);
-  return succeeded;
-}
-
-/* What only an installed package has: files, other versions, store paths and dependencies.
- * running: from start_package_needs. */
+/* What only an installed package has: files, other versions, store paths and dependencies. */
 static bool add_installed_fields(Table *table, const App *app, const Installed *installed, const Package *package,
-                                 const PackageNeeds *running, const char *name) {
+                                 const char *name) {
   StrList providers = {0}; /* of its files: this package, or those that hide it */
   add_files(table, app, installed, package, "bin", NULL, "binaries", &providers);
   add_files(table, app, installed, package, DESKTOP_FOLDER, DESKTOP_SUFFIX, "desktop entries", &providers);
@@ -306,16 +246,17 @@ static bool add_installed_fields(Table *table, const App *app, const Installed *
 
   for (size_t i = 0; i < package->paths.count; i++) add_field(table, "path", package->paths.items[i]);
   add_size(table, app, "size", package->size);
+  Closure closure = installed->closure;
+  if (!closure.count) return false;
+  /* A hidden package is in no profile, and perhaps nothing there needs it. */
+  if (!closure_has_all(&closure, &package->paths) && !closure_load(&package->paths, &closure)) return false;
+  add_size(table, app, "with dependencies", closure_size(&closure, &package->paths));
   StrList needed = {0};
-  long long total = 0;
-  bool succeeded = finish_package_needs(running, &installed->closure, package, &total, &needed);
-  if (succeeded) {
-    add_size(table, app, "with dependencies", total);
-    Rows rows = {0};
-    rows_add_others(&rows, installed, &needed, &package->paths);
-    add_row_values(table, app, "depends on", &rows, "deps", name);
-  }
-  return succeeded;
+  Rows rows = {0};
+  closure_references(&closure, &package->paths, &needed);
+  rows_add_others(&rows, installed, &closure, &needed, &package->paths);
+  add_row_values(table, app, "depends on", &rows, "deps", name);
+  return true;
 }
 
 const Package *find_by_full_name(const App *app, const Installed *installed, const char *name) {
@@ -396,14 +337,13 @@ static void add_description(Table *table, Description *about) {
 }
 
 /* Adds whether the package is installed, and in which versions. users gets what needs it.
- * package: the installed one, or NULL. requisites: from finish_closure. */
-static bool add_status(Table *table, const App *app, const Installed *installed, const Package *package,
-                       const Description *about, const Running *requisites, Rows *users) {
+ * package: the installed one, or NULL. */
+static void add_status(Table *table, const App *app, const Installed *installed, const Package *package,
+                       const Description *about, Rows *users) {
   StrList versions = {0};
   StoreName described = parse_full_name(about->full_name);
   const char *pname = package ? package->pname : described.pname;
-  bool succeeded = find_users(installed, requisites, pname, package ? package->version : described.version, users,
-                              &versions);
+  find_users(installed, pname, package ? package->version : described.version, users, &versions);
   const char *status = list_has(&versions, described.version) ? "no, non-profile dependency" : "no";
   if (package)
     status = package->mark == MARK_MANUAL ? "yes, manual" : package->mark == MARK_AUTOMATIC ? "yes, automatic" : "yes";
@@ -412,7 +352,6 @@ static bool add_status(Table *table, const App *app, const Installed *installed,
   if (package && strcmp(package->version, about->version) != 0 && strcmp(package->version, described.version) != 0)
     add_field(table, "installed version", package->version);
   add_other_versions(table, app, installed, pname, &versions);
-  return succeeded;
 }
 
 int command_info(const App *app, int argc, char **argv) {
@@ -424,22 +363,17 @@ int command_info(const App *app, int argc, char **argv) {
   Running info = start_info(app, name, false);
   Running closure = installed_closure_start(&installed);
   find_attributes(app, &installed);
-  Running requisites = finish_closure(&installed, &closure);
+  if (!installed_closure_finish(&installed, &closure)) code = ERROR;
   Description about = read_description(app, name, &info, installed_find(&installed, name, NULL), &code);
-  if (!about.rows) {
-    discard(&requisites);
-    return code;
-  }
+  if (!about.rows) return code;
 
   Table *table = table_new(2);
   add_description(table, &about);
   const Package *package = about.package ? about.package
                          : find_exact(app, &installed, about.name, about.full_name, &code);
   Rows users = {0};
-  PackageNeeds package_needs = {0};
-  if (package) package_needs = start_package_needs(&installed.closure, package); /* meanwhile */
-  if (!add_status(table, app, &installed, package, &about, &requisites, &users)) code = ERROR;
-  if (package && !add_installed_fields(table, app, &installed, package, &package_needs, about.name)) code = ERROR;
+  add_status(table, app, &installed, package, &about, &users);
+  if (package && !add_installed_fields(table, app, &installed, package, about.name)) code = ERROR;
   add_row_values(table, app, "build dependencies", &about.build, NULL, about.name);
   add_row_values(table, app, "dependents", &users, "deps-on", about.name);
   table_print(table, &app->ui);
@@ -460,11 +394,11 @@ static int query_other(const App *app, const Installed *installed, const char *n
     if (!package) continue;
     *paths = (StrList){0};
     for (size_t j = 0; j < package->paths.count; j++) list_add(paths, package->paths.items[j]);
-    return store_query("--references", paths, needed) ? FOUND : ERROR;
+    return store_references(paths, needed) ? FOUND : ERROR;
   }
   /* The other outputs, such as dev and debug, need more than the package does when it runs. */
   if (to_install.count) *paths = to_install;
-  if (paths->count) return cache_query("--references", paths, name, needed) ? FOUND : ERROR;
+  if (paths->count) return cache_references(paths, name, needed) ? FOUND : ERROR;
   ui_error("%s has no store path on this system", name);
   return ERROR;
 }
@@ -480,11 +414,11 @@ int command_deps(const App *app, int argc, char **argv) {
   for (size_t i = 0; package && i < package->paths.count; i++) list_add(&paths, package->paths.items[i]);
 
   if (installed.failed) code = ERROR;
-  else if (package) code = store_query("--references", &paths, &needed) ? FOUND : ERROR;
+  else if (package) code = store_references(&paths, &needed) ? FOUND : ERROR;
   else code = query_other(app, &installed, name, &paths, &needed);
 
   if (code == FOUND) {
-    rows_add_others(&rows, &installed, &needed, &paths);
+    rows_add_others(&rows, &installed, &installed.closure, &needed, &paths);
     if (rows.count == 0) {
       ui_error("%s needs no other packages", name);
       code = NOTHING;
@@ -503,10 +437,9 @@ int command_deps_on(const App *app, int argc, char **argv) {
   StrList versions = {0};
   Running closure = installed_closure_start(&installed);
   Running info = package ? (Running){0} : start_info(app, name, false); /* meanwhile */
-  Running requisites = finish_closure(&installed, &closure);
+  bool succeeded = installed_closure_finish(&installed, &closure) && !installed.failed;
   const char *pname = package ? package->pname : finish_pname(&info, name);
-  bool succeeded = find_users(&installed, &requisites, pname, package ? package->version : NULL, &rows, &versions) &&
-                   !installed.failed;
+  find_users(&installed, pname, package ? package->version : NULL, &rows, &versions);
 
   int code = !succeeded ? ERROR : rows.count ? FOUND : NOTHING;
   if (code == NOTHING && (versions.count || package)) ui_error("no installed package needs %s", name);

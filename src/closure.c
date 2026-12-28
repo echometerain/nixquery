@@ -5,21 +5,27 @@
 #include <yyjson.h>
 
 #include "store_path.h"
+#include "ui.h"
+
+/* The layout of the JSON depends on the version of Nix, unless one is asked for. */
+#define FORMAT_OPTION "--json-format"
+
+static Running start(const StrList *paths, bool with_format) {
+  static const char *const fixed[] = {
+    "nix", "--extra-experimental-features", "nix-command flakes", "path-info", "--json", "--recursive",
+    FORMAT_OPTION, "2",
+  };
+  size_t length = sizeof fixed / sizeof *fixed - (with_format ? 0 : 2);
+  if (paths->count == 0) return (Running){0};
+  const char **argv = arena_alloc(length + paths->count + 1, sizeof *argv);
+  memcpy(argv, fixed, length * sizeof *argv);
+  memcpy(argv + length, paths->items, paths->count * sizeof *argv);
+  argv[length + paths->count] = NULL;
+  return run_start((char *const *)argv);
+}
 
 Running closure_start(const StrList *paths) {
-  /* The layout of the JSON depends on the version of Nix, unless one is asked for. Before 2.33, Nix
-   * does not know the option and fails. */
-  static const char *const fixed[] = {
-    "nix", "--extra-experimental-features", "nix-command flakes", "path-info", "--json",
-    "--json-format", "2", "--recursive",
-  };
-  enum { FIXED = sizeof fixed / sizeof *fixed };
-  if (paths->count == 0) return (Running){0};
-  const char **argv = arena_alloc(FIXED + paths->count + 1, sizeof *argv);
-  memcpy(argv, fixed, sizeof fixed);
-  memcpy(argv + FIXED, paths->items, paths->count * sizeof *argv);
-  argv[FIXED + paths->count] = NULL;
-  return run_start((char *const *)argv);
+  return start(paths, true);
 }
 
 static int compare_paths(const void *a, const void *b) {
@@ -31,9 +37,9 @@ const StorePath *closure_find(const Closure *closure, const char *path) {
   return closure->count ? bsearch(&wanted, closure->items, closure->count, sizeof wanted, compare_paths) : NULL;
 }
 
-/* The JSON has names without the folder. */
+/* Layout 2 has names without the folder. */
 static char *full_path(const char *name) {
-  return str_format("%s/%s", store_dir(), name);
+  return *name == '/' ? str_copy(name) : str_format("%s/%s", store_dir(), name);
 }
 
 /* False if a reference is missing or is not in the closure. */
@@ -49,9 +55,12 @@ static bool read_references(const Closure *closure, StorePath *item, yyjson_val 
   return true;
 }
 
-/* {"info": {NAME: {"deriver": NAME or null, "narSize": NUMBER, "references": [NAME, ...], ...}, ...}, ...} */
+/* {"info": {NAME: {"deriver": NAME or null, "narSize": NUMBER, "references": [NAME, ...], ...}, ...}, ...}
+ * Layout 1, from an older Nix, is only what "info" has here, with whole paths. Returns an empty closure if
+ * it is neither. */
 static Closure read_closure(yyjson_val *root) {
   yyjson_val *info = yyjson_obj_get(root, "info");
+  if (!info) info = root;
   Closure closure = {.items = arena_alloc(yyjson_obj_size(info) + 1, sizeof *closure.items)};
   yyjson_obj_iter names = yyjson_obj_iter_with(info);
   for (yyjson_val *name; (name = yyjson_obj_iter_next(&names));) {
@@ -71,24 +80,39 @@ static Closure read_closure(yyjson_val *root) {
     yyjson_val *references = yyjson_obj_get(yyjson_obj_iter_get_val(name), "references");
     if (item->references || !read_references(&closure, item, references)) return (Closure){0};
   }
-  closure.known = closure.count > 0;
   return closure;
 }
 
-Closure closure_finish(const Running *running) {
-  if (!running->child) return (Closure){0};
+bool closure_finish(const Running *running, const StrList *paths, Closure *closure) {
+  if (!running->child) return true; /* nothing to ask */
   RunResult answer = run_finish(running, NULL);
-  yyjson_doc *json = answer.status == 0 ? yyjson_read(answer.out, strlen(answer.out), 0) : NULL;
+  /* Before 2.33, Nix does not know the option, and always uses layout 1. */
+  if (answer.status != 0 && strstr(answer.error, FORMAT_OPTION)) {
+    run_result_free(&answer);
+    Running again = start(paths, false);
+    answer = run_finish(&again, NULL);
+  }
+  if (answer.status == 0) {
+    yyjson_doc *json = yyjson_read(answer.out, strlen(answer.out), 0);
+    *closure = read_closure(yyjson_doc_get_root(json));
+    yyjson_doc_free(json);
+    if (!closure->count) ui_error("nix path-info gave no usable answer");
+  } else {
+    ui_error("%s", run_nix_error(&answer));
+  }
   run_result_free(&answer);
-  Closure closure = read_closure(yyjson_doc_get_root(json));
-  yyjson_doc_free(json);
-  return closure;
+  return closure->count > 0;
+}
+
+bool closure_load(const StrList *paths, Closure *closure) {
+  Running running = closure_start(paths);
+  return closure_finish(&running, paths, closure);
 }
 
 bool closure_has_all(const Closure *closure, const StrList *paths) {
   for (size_t i = 0; i < paths->count; i++)
     if (!closure_find(closure, paths->items[i])) return false;
-  return closure->known;
+  return closure->count > 0;
 }
 
 /* Marks the positions of the paths that are in the closure. */
