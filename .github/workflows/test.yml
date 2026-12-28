@@ -34,7 +34,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
       # Stopping at the first error makes the test fail. It also avoids a false warning from gcc.
+      # Nix's gcc makes integers wrap around, which would hide overflows: hence -fno-wrapv.
       - run: >
           nix develop -c meson setup build
-          -Db_sanitize=address,undefined -Db_lundef=false -Dc_args=-fno-sanitize-recover=undefined
+          -Db_sanitize=address,undefined -Db_lundef=false '-Dc_args=-fno-sanitize-recover=undefined -fno-wrapv'
       - run: nix develop -c meson test -C build --print-errorlogs
