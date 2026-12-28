@@ -17,7 +17,7 @@ for name in 'n$' nqr
 
     complete -c $name -n '__fish_seen_subcommand_from list' -l manual -d 'Only manually installed packages'
     complete -c $name -n '__fish_seen_subcommand_from list' -l deps -d 'Include dependencies'
-    complete -c $name -n '__fish_seen_subcommand_from list' -l size -d 'Largest first'
+    complete -c $name -n '__fish_seen_subcommand_from list' -l size -d 'Smallest first'
     complete -c $name -n '__fish_seen_subcommand_from list' -l set -d 'Group by package set'
     complete -c $name -n '__fish_seen_subcommand_from list' -l source -d 'Group by source'
     complete -c $name -n '__fish_seen_subcommand_from search' -l all -d 'Show all results'

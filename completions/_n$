@@ -27,7 +27,7 @@ _nixquery() {
   shift words
   ((CURRENT--))
   case $command in
-    list) _arguments '--manual[only manually installed packages]' '--deps[include dependencies]' '--size[largest first]' '--set[group by package set]' '--source[group by source]' '1:pattern:' ;;
+    list) _arguments '--manual[only manually installed packages]' '--deps[include dependencies]' '--size[smallest first]' '--set[group by package set]' '--source[group by source]' '1:pattern:' ;;
     search) _arguments '--update[update the package list first]' '--all[show all results]' '--limit[show at most N results]:number:' '*:word:' ;;
     deps | deps-on) _arguments '1:package:_nixquery_installed' ;;
     path) _arguments '--output[print this output]:output:(out bin dev lib man doc info)' \

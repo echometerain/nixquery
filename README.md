@@ -27,7 +27,7 @@ dependents           claude-code 2.1.331, opencode 2.3.0, vscode 1.150.0
 | `n$ list [PATTERN]` | List all installed packages |
 | `n$ list --manual` | List manually installed packages |
 | `n$ list --deps` | List installed packages and their dependencies |
-| `n$ list --size` | List the largest packages first |
+| `n$ list --size` | List the smallest packages first |
 | `n$ list --set` | Group installed packages by package set |
 | `n$ list --source` | Group installed packages by where they come from |
 | `n$ search WORD...` | Search all available packages |

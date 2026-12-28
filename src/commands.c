@@ -83,7 +83,7 @@ static int compare_group(const Arranged *a, const Arranged *b) {
 static int compare_arranged(const void *a, const void *b) {
   const Arranged *x = a, *y = b;
   int order = compare_group(x, y);
-  if (!order && x->arrangement->by_size) order = (x->row.size < y->row.size) - (x->row.size > y->row.size);
+  if (!order && x->arrangement->by_size) order = (x->row.size > y->row.size) - (x->row.size < y->row.size);
   return order ? order : compare_rows(&x->row, &y->row);
 }
 

@@ -98,7 +98,7 @@ because it may have nothing that is linked, or not be there until the next rebui
 
 | Option | Effect |
 |---|---|
-| `--size` | largest first |
+| `--size` | smallest first |
 | `--set` | grouped by package set |
 | `--source` | grouped by source |
 

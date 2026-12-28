@@ -144,13 +144,13 @@ run list jq
 is "list: the size of all outputs" "$out" "jq${t}1.7${t}automatic${t}23068672${t}${t}system${t}
 jq${t}1.8.2${t}automatic${t}22020096${t}${t}system${t}"
 run list --size '*o*p*'
-is "list --size" "$(printf '%s' "$out" | cut -f 1)" "$(printf '%s\n' htop procps)"
+is "list --size" "$(printf '%s' "$out" | cut -f 1)" "$(printf '%s\n' procps htop)"
 run list --source --size
 is "list --source --size" "$(printf '%s' "$out" | cut -f 1,2,6 | head -5)" "htop${t}3.4.1${t}home-manager
 firefox${t}163.0${t}profile
-busybox${t}1.36${t}system
-curl${t}8.17.0${t}system
-jq${t}1.7${t}system"
+ripgrep${t}15.2.0${t}system
+firefox${t}162.0.1${t}system
+coreutils-full${t}9.12${t}system"
 is "list --source: a flake input" "$(printf '%s' "$out" | tail -1 | cut -f 1,6)" "gnome-calculator${t}tools"
 run_tty list --set '*c*u*'
 is "list --set on a terminal" "$out" "pkgs: 1 package, 25.0 MiB
@@ -163,8 +163,8 @@ run_tty list --set --source htop
 is "list --set --source on a terminal" "$out" "home-manager, kdePackages: 1 package, 21.0 MiB
 htop   3.4.1   21.0 MiB   kdePackages   home-manager"
 run list --deps --size openssl
-is "list --deps: sizes are added up" "$out" "openssl${t}3.0.18${t}dependency${t}55574528${t}${t}${t}
-openssl${t}3.5.1${t}dependency${t}47185920${t}${t}${t}"
+is "list --deps: sizes are added up" "$out" "openssl${t}3.5.1${t}dependency${t}47185920${t}${t}${t}
+openssl${t}3.0.18${t}dependency${t}55574528${t}${t}${t}"
 run list busybox
 is "list: a completely hidden package" "$out" "busybox${t}1.36${t}automatic${t}84934656${t}pkgs${t}system${t}hidden"
 run_tty list busybox
