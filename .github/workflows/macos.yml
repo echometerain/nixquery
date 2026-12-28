@@ -1,0 +1,22 @@
+# Apart from the other tests, because GitHub sometimes has no free macOS runner: the run then fails
+# after 15 minutes, without having tested anything.
+name: macOS
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest commit of a branch has to wait for a runner.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    uses: ./.github/workflows/run.yml
+    with:
+      os: macos-latest

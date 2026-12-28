@@ -1,0 +1,56 @@
+# Everything that is tested on one system. The other workflows call it.
+name: run
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+      nix: # a version, else that of install-nix-action
+        type: string
+        default: ''
+      channel: # test with the newest nixpkgs of this channel, instead of the one in flake.lock
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ${{ inputs.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          install_url: ${{ inputs.nix && format('https://releases.nixos.org/nix/nix-{0}/install', inputs.nix) || '' }}
+      - name: Use the newest nixpkgs
+        if: inputs.channel
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          # Home Manager has a branch for each release, and master for unstable.
+          case $CHANNEL in
+            nixos-unstable) home_manager=master ;;
+            *) home_manager=release-${CHANNEL#nixos-} ;;
+          esac
+          perl -pi -e "s|NixOS/nixpkgs/[^\"]*|NixOS/nixpkgs/$CHANNEL|; s|nix-community/home-manager/[^\"]*|nix-community/home-manager/$home_manager|" \
+            flake.nix tests/system/flake.nix
+          grep -h 'url =' flake.nix tests/system/flake.nix
+          nix flake update
+          nix flake update --flake ./tests/system
+      - run: nix flake check --print-build-logs
+      - name: Test the Home Manager module
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: nix build --impure --no-link --print-build-logs --file tests/module-home.nix
+      - run: nix profile install .
+      - name: Run it for real
+        run: |
+          'n$' list
+          'n$' search --update ripgrep
+          'n$' has 'n$'
+          'n$' path nixquery
+          nqr --version
+      - name: Test the Nix expressions
+        run: tests/real.sh "$(command -v nqr)"

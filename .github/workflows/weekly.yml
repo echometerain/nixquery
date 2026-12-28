@@ -1,0 +1,21 @@
+# Nixpkgs, Home Manager and the published package list change without a commit here.
+name: weekly
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [nixos-26.11, nixos-unstable]
+    uses: ./.github/workflows/run.yml
+    with:
+      os: ubuntu-latest
+      channel: ${{ matrix.channel }}

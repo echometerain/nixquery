@@ -510,6 +510,9 @@ Known limits, to be stated in the man page:
 | Other Linux, and WSL | x86_64, ARM |
 | macOS, with or without nix-darwin | Apple silicon |
 
+Nix must be 2.28 or newer: 2.25 has no `nix-instantiate --raw`, and in 2.26 `builtins.getFlake "nixpkgs"`
+ignores the system's registry. Nix 2.27 was not tried.
+
 Every command works on all of them. libcurl, Brotli and yyjson support them too. Only NixOS
 on x86_64 has been tried so far; the others are covered by the tests below. Intel
 Macs are left out because the nixpkgs release in use no longer supports them.
@@ -627,14 +630,19 @@ owner's steps.
   codes. These need no network, so they also run inside the Nix build.
 - **Update:** a failed update leaves the old file usable; damaged and missing published
   lists; when each file is made again.
-- **Module:** a virtual machine rebuilds, and the hook runs as the user.
+- **Modules:** a virtual machine rebuilds, or switches Home Manager, and the hook runs as the user.
+  Home Manager's test is not in `nix flake check`, so that the flake does not need Home Manager as an input.
+- **Real Nix** (`real.sh`): the Nix expressions, which the stubs replace elsewhere, on the
+  configuration in `tests/system`: which packages are manual and where they come from, flake inputs,
+  extra sets, `info`, and the published list.
 - **Settings:** saved, shown, restored with `default`, and unchanged after a bad
   value.
 - **Read-only:** running every command, including `n$ search --update`, adds no `.drv` file or
   package to the store and changes no profile.
 - **Other systems:** GitHub Actions builds the flake and runs `list`,
   `search`, `has` and `path` for real on Ubuntu (x86_64 and ARM) and macOS
-  (Apple silicon). This needs the public repository.
+  (Apple silicon), and `real.sh`; on Ubuntu also with the oldest supported Nix. macOS is a workflow of its own, as
+  GitHub sometimes has no runner for it. A weekly run uses the newest nixpkgs, both stable and unstable.
 - **Tried manually, before a release:** NixOS, and nix-darwin if a machine is available.
 
 ## Done when

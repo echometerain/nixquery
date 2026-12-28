@@ -252,6 +252,8 @@ the aliases `python3Packages`, `luaPackages` and `coqPackages`. `n$ info` knows 
 
 ## Network and store
 
+- `n$` needs Nix 2.28 or newer. Nix 2.25 and older cannot run its expressions. Nix 2.26 can, but takes
+  `nixpkgs` to be the latest unstable instead of your system's, so `info` shows other versions.
 - `search` downloads the package list on NixOS, and `deps` asks cache.nixos.org about packages that
   are not installed.
 - `n$` never installs or builds anything. If Nix does not have the source of nixpkgs or of a flake

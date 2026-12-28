@@ -3,6 +3,7 @@ name: test
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,20 +13,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - run: nix flake check --print-build-logs
-      - run: nix profile install .
-      - name: Run it for real
-        run: |
-          'n$' list
-          'n$' search --update ripgrep
-          'n$' has 'n$'
-          'n$' path nixquery
-          nqr --version
+        os: [ubuntu-latest, ubuntu-24.04-arm] # macOS is in macos.yml
+    uses: ./.github/workflows/run.yml
+    with:
+      os: ${{ matrix.os }}
+
+  # The oldest Nix that the README promises.
+  oldest-nix:
+    uses: ./.github/workflows/run.yml
+    with:
+      os: ubuntu-latest
+      nix: 2.28.5
 
   # Finds leaks, wrong memory accesses and undefined behaviour, which the tests alone do not see.
   sanitize:
