@@ -522,8 +522,9 @@ Packages installed by apt, dnf or Homebrew are not shown.
 
 ## Code
 
-C11, warnings as errors in development, no global mutable state. Aim for about
-1,000 lines, and prefer clear code to clever code. The code is in `src`, and its headers are in `include`.
+C11, warnings as errors in development, no global mutable state except the arena in `str.c`,
+which holds strings, lists and small arrays until the program ends. Aim for about 1,000 lines, and
+prefer clear code to clever code. The code is in `src`, and its headers are in `include`.
 
 | File | Purpose |
 |---|---|

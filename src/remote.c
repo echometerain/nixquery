@@ -1,7 +1,6 @@
 #include "remote.h"
 
 #include <brotli/decode.h>
-#include <ctype.h>
 #include <curl/curl.h>
 #include <stdbool.h>
 #include <stdlib.h>
