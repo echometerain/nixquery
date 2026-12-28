@@ -20,7 +20,7 @@
 /* ---- list ---- */
 
 static const char *mark_name(Mark mark) {
-  return mark == MARK_MANUAL ? "manual" : mark == MARK_AUTOMATIC ? "automatic" : "";
+  return mark == MARK_MANUAL ? "manual" : mark == MARK_AUTOMATIC ? "auto" : "";
 }
 
 /* Says why manually installed packages cannot be told apart. */
@@ -114,7 +114,7 @@ static void print_list(Rows *rows, const Arrangement *arrangement, const App *ap
     /* On a terminal, * is manually installed and ~ a non-profile dependency. */
     const char *mark = row->mark;
     if (app->ui.terminal && strcmp(mark, "manual") == 0) mark = "*";
-    if (app->ui.terminal && strcmp(mark, "automatic") == 0) mark = "";
+    if (app->ui.terminal && strcmp(mark, "auto") == 0) mark = "";
     if (app->ui.terminal && strcmp(mark, DEPENDENCY) == 0) mark = "~";
     char *size = app->ui.terminal ? ui_size(row->size) : str_format("%lld", row->size);
     table_add(table, (const char *[]){row->name, ui_dim(&app->ui, row->version), mark, size, row->set ? row->set : "",

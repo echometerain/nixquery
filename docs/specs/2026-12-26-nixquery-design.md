@@ -73,7 +73,7 @@ lose them. Relative paths are stored as absolute ones. A value is checked with
 
 "Installed" means every package in an active profile, whether or not it was
 manually installed. On a terminal, manually installed packages are marked `*`; when piped, the
-third column is `manual` or `automatic`.
+third column is `manual`, `auto` or, for dependencies, `dep`.
 Outputs of one package (`jq-bin`, `jq-man`) are merged into one line. Outputs with unusual names
 (`bind-9.20.31-host`) are recognised by the derivation that made them, which is looked at only for names
 that may end with one.
@@ -463,7 +463,7 @@ the few packages that are not in a profile, to tell which are hidden.
 
 Measured on the development machine: 200 of 201 system packages matched an
 installed path (11 s), and reading Home Manager's took 2 s. Everything Home Manager
-installs there comes from its own modules, so all of it is `automatic`.
+installs there comes from its own modules, so all of it is `auto`.
 `valueMeta` is a recent addition to nixpkgs; without it, Home Manager's packages
 are listed without a mark, and the update says so.
 

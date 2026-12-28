@@ -5,7 +5,7 @@
 #include <strings.h>
 
 /* When rows are merged, the first of these is kept. */
-static const char *const row_marks[] = {"manual", "automatic", IN_PROFILE, "", DEPENDENCY};
+static const char *const row_marks[] = {"manual", "auto", IN_PROFILE, "", DEPENDENCY};
 
 Row *rows_add(Rows *rows, const char *name, const char *version, const char *mark) {
   rows->items = array_grow(rows->items, rows->count, sizeof *rows->items);

@@ -109,18 +109,18 @@ is "sources: a flake input" "$(source_of gnome-calculator)" "tools/"
 is "sources: a set, from Home Manager" "$(source_of htop)" "nixpkgs/kdePackages"
 is "sources: unknown" "$(source_of procps)" "/"
 run_list
-is "list, piped" "$out" "busybox${t}1.36${t}automatic
-coreutils-full${t}9.12${t}automatic
+is "list, piped" "$out" "busybox${t}1.36${t}auto
+coreutils-full${t}9.12${t}auto
 cowsay${t}3.8.4${t}manual
 curl${t}8.17.0${t}manual
-firefox${t}162.0.1${t}automatic
+firefox${t}162.0.1${t}auto
 firefox${t}163.0${t}manual
-gnome-calculator${t}49.1${t}automatic
-htop${t}3.4.1${t}automatic
-jq${t}1.7${t}automatic
-jq${t}1.8.2${t}automatic
-nixos-enter${t}${t}automatic
-procps${t}4.0.7${t}automatic
+gnome-calculator${t}49.1${t}auto
+htop${t}3.4.1${t}auto
+jq${t}1.7${t}auto
+jq${t}1.8.2${t}auto
+nixos-enter${t}${t}auto
+procps${t}4.0.7${t}auto
 ripgrep${t}15.2.0${t}manual"
 is "list exit code" "$code" 0
 listed=$out
@@ -141,8 +141,8 @@ ${esc}[1mcurl${esc}[0m             ${esc}[2m8.17.0${esc}[0m   *   25.0 MiB   pkg
 run list ripgrep
 is "list: size, set and source" "$out" "ripgrep${t}15.2.0${t}manual${t}12582912${t}pkgs${t}system${t}"
 run list jq
-is "list: the size of all outputs" "$out" "jq${t}1.7${t}automatic${t}23068672${t}${t}system${t}
-jq${t}1.8.2${t}automatic${t}22020096${t}${t}system${t}"
+is "list: the size of all outputs" "$out" "jq${t}1.7${t}auto${t}23068672${t}${t}system${t}
+jq${t}1.8.2${t}auto${t}22020096${t}${t}system${t}"
 run list --size '*o*p*'
 is "list --size" "$(printf '%s' "$out" | cut -f 1)" "$(printf '%s\n' procps htop)"
 run list --source --size
@@ -163,10 +163,10 @@ run_tty list --set --source htop
 is "list --set --source on a terminal" "$out" "home-manager, kdePackages: 1 package, 21.0 MiB
 htop   3.4.1   21.0 MiB   kdePackages   home-manager"
 run list --deps --size openssl
-is "list --deps: sizes are added up" "$out" "openssl${t}3.5.1${t}dependency${t}47185920${t}${t}${t}
-openssl${t}3.0.18${t}dependency${t}55574528${t}${t}${t}"
+is "list --deps: sizes are added up" "$out" "openssl${t}3.5.1${t}dep${t}47185920${t}${t}${t}
+openssl${t}3.0.18${t}dep${t}55574528${t}${t}${t}"
 run list busybox
-is "list: a completely hidden package" "$out" "busybox${t}1.36${t}automatic${t}84934656${t}pkgs${t}system${t}hidden"
+is "list: a completely hidden package" "$out" "busybox${t}1.36${t}auto${t}84934656${t}pkgs${t}system${t}hidden"
 run_tty list busybox
 is "list: hidden, on a terminal" "$out" "busybox   1.36   81.0 MiB   pkgs   system   hidden"
 run has ls
@@ -185,8 +185,8 @@ is "list --manual has nothing to explain" "$err" ""
 run_list RIP
 is "list ignores case" "$out" "ripgrep${t}15.2.0${t}manual"
 run_list --deps openssl
-is "list --deps" "$out" "openssl${t}3.0.18${t}dependency
-openssl${t}3.5.1${t}dependency"
+is "list --deps" "$out" "openssl${t}3.0.18${t}dep
+openssl${t}3.5.1${t}dep"
 run_tty list --deps openssl
 is "list --deps on a terminal" "$out" "openssl   3.0.18   ~   53.0 MiB
 openssl   3.5.1    ~   45.0 MiB"
@@ -206,11 +206,11 @@ is "nix-env: the list is updated" "$err" "Rebuilding the installed index."
 is "nix-env: the configuration is not read" "$(grep -c manual.nix "$STUB_LOG")" 0
 unset STUB_LOG
 is "nix-env: with the same sources" "$(source_of curl) $(source_of htop)" "nixpkgs/pkgs nixpkgs/kdePackages"
-is "nix-env: with the same marks" "$out" "$(printf '%s\n' "$listed" "foo${t}1.0${t}automatic" | LC_ALL=C sort)"
+is "nix-env: with the same marks" "$out" "$(printf '%s\n' "$listed" "foo${t}1.0${t}auto" | LC_ALL=C sort)"
 # Another system profile, as after a rebuild
 export NIXQUERY_PROFILES="$base/profiles/system"
 run_list cowsay
-is "a rebuild: the list is updated" "$out$err" "cowsay${t}3.8.4${t}automaticRebuilding the installed index."
+is "a rebuild: the list is updated" "$out$err" "cowsay${t}3.8.4${t}autoRebuilding the installed index."
 export NIXQUERY_PROFILES="$base/profiles/system::$base/profiles/user::$base/profiles/default" STUB_FAIL=manual
 run_list ripgrep
 is "a rebuild: old marks are used if new ones cannot be read" "$out" "ripgrep${t}15.2.0${t}manual"

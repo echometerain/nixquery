@@ -11,7 +11,7 @@
 
 typedef struct {
   char *name, *version;
-  const char *mark; /* "manual", "automatic", "" or one of these: */
+  const char *mark; /* "manual", "auto", "" or one of these: */
   StrList outputs; /* those meant, "out" for the main one; empty for list */
   /* Only for list: */
   long long size;
@@ -24,8 +24,8 @@ typedef struct {
   size_t count;
 } Rows;
 
-#define DEPENDENCY "dependency" /* for list */
-#define IN_PROFILE "profile"    /* for deps and deps-on */
+#define DEPENDENCY "dep"     /* for list */
+#define IN_PROFILE "profile" /* for deps and deps-on */
 Row *rows_add(Rows *rows, const char *name, const char *version, const char *mark);
 void rows_merge(Rows *rows); /* puts them in order, with each name and version once */
 void rows_print(Rows *rows, const Ui *ui); /* in order; when piped, the outputs have their own column */

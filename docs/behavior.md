@@ -82,8 +82,8 @@ the main output. In `deps-on` these are the outputs that need the package.
 | On a terminal | When piped | Meaning |
 |---|---|---|
 | `*` | `manual` | manually installed |
-| nothing | `automatic` | installed by a module or another package |
-| `~` | `dependency` | non-profile dependency, only with `--deps` |
+| nothing | `auto` | installed by a module or another package |
+| `~` | `dep` | non-profile dependency, only with `--deps` |
 | nothing | empty | installed, but it is not known by whom |
 
 ## Hidden packages
