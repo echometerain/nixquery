@@ -74,6 +74,16 @@ char *str_next(char **rest, char separator) {
   return field;
 }
 
+void str_clean(char *text, const char *keep) {
+  for (unsigned char *c = (unsigned char *)text; *c; c++) {
+    /* U+0080 to U+009F are control characters too: two bytes in UTF-8. */
+    bool two_bytes = c[0] == 0xC2 && c[1] >= 0x80 && c[1] <= 0x9F;
+    if (!two_bytes && ((*c >= ' ' && *c != 0x7F) || strchr(keep, *c))) continue;
+    *c = ' ';
+    if (two_bytes) *++c = ' ';
+  }
+}
+
 static int lower(char c) {
   return tolower((unsigned char)c);
 }
@@ -99,6 +109,13 @@ void buffer_add(Buffer *buffer, const void *data, size_t length) {
   if (length) memcpy(buffer->text + buffer->length, data, length);
   buffer->length += length;
   buffer->text[buffer->length] = '\0';
+}
+
+void buffer_add_field(Buffer *buffer, const char *text, const char *end) {
+  size_t start = buffer->length;
+  buffer_add(buffer, text ? text : "", text ? strlen(text) : 0);
+  str_clean(buffer->text + start, "");
+  buffer_add(buffer, end, strlen(end));
 }
 
 char *buffer_text(Buffer *buffer) {

@@ -87,11 +87,6 @@ enum { SEARCH_STEPS = 124000 };
 /* How much of the time it takes; the rest is for the extra sets. */
 #define SEARCH_SHARE 0.8
 
-static void add_field(Buffer *rows, const char *text, const char *end) {
-  for (const char *c = text ? text : ""; *c; c++) buffer_add(rows, strchr("\t\n\r", *c) ? " " : c, 1);
-  buffer_add(rows, end, 1);
-}
-
 /* Reads all packages of a nixpkgs from Nix. NULL after printing why it failed. Free it. */
 static char *read_packages(const char *nixpkgs) {
   ui_note("Rebuilding the search index: reading the packages of %s. This takes about half a minute.", nixpkgs);
@@ -120,9 +115,9 @@ static char *read_packages(const char *nixpkgs) {
     const char *attribute = strchr(yyjson_get_str(name), '.');
     attribute = attribute ? strchr(attribute + 1, '.') : NULL;
     if (!attribute) continue;
-    add_field(&rows, attribute + 1, "\t");
+    buffer_add_field(&rows, attribute + 1, "\t");
     for (int i = 0; i < 3; i++)
-      add_field(&rows, yyjson_get_str(yyjson_obj_get(package, names[i])), i < 2 ? "\t" : "\n");
+      buffer_add_field(&rows, yyjson_get_str(yyjson_obj_get(package, names[i])), i < 2 ? "\t" : "\n");
   }
   yyjson_doc_free(json);
 

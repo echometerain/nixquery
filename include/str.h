@@ -32,10 +32,14 @@ typedef struct {
 char *str_copy(const char *s);
 char *str_format(const char *format, ...) __attribute__((format(printf, 1, 2)));
 char *str_next(char **rest, char separator);  /* cuts the next field in place; NULL at the end */
+/* Replaces control characters, which could give commands to the terminal, by spaces, except those in keep. */
+void str_clean(char *text, const char *keep);
 bool str_contains(const char *text, const char *part);  /* ignores ASCII case */
 bool str_starts(const char *text, const char *prefix);  /* ignores ASCII case */
 
 void buffer_add(Buffer *buffer, const void *data, size_t length);
+/* Adds a field of a row: the text (may be NULL) without control characters, then end. */
+void buffer_add_field(Buffer *buffer, const char *text, const char *end);
 char *buffer_text(Buffer *buffer); /* never NULL; free it */
 
 void list_add(StrList *list, const char *item);  /* copies item */

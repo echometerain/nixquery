@@ -122,18 +122,16 @@ typedef struct {
 } Reader;
 
 static void add_field(Buffer *rows, yyjson_val *object, const char *name, const char *end) {
-  const char *text = yyjson_get_str(yyjson_obj_get(object, name));
-  size_t start = rows->length;
-  if (text) buffer_add(rows, text, strlen(text));
-  for (size_t i = start; i < rows->length; i++)
-    if (strchr("\t\n\r", rows->text[i])) rows->text[i] = ' ';
-  buffer_add(rows, end, 1);
+  buffer_add_field(rows, yyjson_get_str(yyjson_obj_get(object, name)), end);
 }
 
 /* An attribute without the quotes in 'emacsPackages."0x0"', as "nix search" gives it. */
 static void add_attribute(Buffer *rows, const char *attribute) {
+  size_t start = rows->length;
   for (const char *c = attribute; *c; c++)
     if (*c != '"') buffer_add(rows, c, 1);
+  buffer_add(rows, "\t", 1);
+  str_clean(rows->text + start, "\t");
 }
 
 static bool add_package(Reader *reader) {
@@ -148,7 +146,6 @@ static bool add_package(Reader *reader) {
   yyjson_val *attribute = yyjson_obj_iter_next(&items), *package = yyjson_obj_iter_get_val(attribute);
   if (package) {
     add_attribute(&reader->rows, yyjson_get_str(attribute));
-    buffer_add(&reader->rows, "\t", 1);
     add_field(&reader->rows, package, "pname", "\t");
     add_field(&reader->rows, package, "version", "\t");
     add_field(&reader->rows, yyjson_obj_get(package, "meta"), "description", "\n");

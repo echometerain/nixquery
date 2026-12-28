@@ -18,7 +18,7 @@ package repgrep repgrep 0.17.1 'Interactive replacer for ripgrep that makes it e
 package firefox firefox 162.0.1 'Web browser built from Firefox source tree'
 package firefox-beta firefox-beta 163.0 'Web browser built from Firefox Beta source tree'
 package jq jq 1.8.2 'Lightweight and flexible command-line JSON processor'
-package cowsay cowsay 3.8.4 'Program which generates ASCII pictures of a cow with a message'
+package cowsay cowsay 3.8.4 'Program which generates\u001bc ASCII pictures of a cow with a message'
 package htop htop 3.4.1 'Interactive process viewer'
 package curl curl 8.17.0 'Command line tool for transferring files with URL syntax'
 package openssl openssl 3.5.1 'Cryptographic library'

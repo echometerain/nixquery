@@ -16,7 +16,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-case " ${STUB_FAIL:-} " in *" $name "*) echo "error: $name failed" >&2; exit 1 ;; esac
+case " ${STUB_FAIL:-} " in *" $name "*) printf 'error: %s failed\007\n' "$name" >&2; exit 1 ;; esac
 file=$TEST_DIR/data/$name.tsv
 [ -f "$file" ] || exit 0
 printf 'trace: nixquery %s\n' 'steps 2' step step >&2

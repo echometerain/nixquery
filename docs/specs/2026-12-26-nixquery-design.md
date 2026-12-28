@@ -566,7 +566,8 @@ prefer clear code to clever code. The code is in `src`, and its headers are in `
   expressions print tab-separated text instead.
 - `nix/*.nix` files are installed to `share/nixquery` and found through a path
   set at compile time, so they can be read and tested by themselves.
-- Tabs and newlines in descriptions are replaced by spaces when stored.
+- Tabs, newlines and other control characters in what comes from packages, and control characters in
+  Nix's error messages, are replaced by spaces, so that a description cannot control the terminal.
 - Every Nix command is passed
   `--extra-experimental-features "nix-command flakes"`.
 

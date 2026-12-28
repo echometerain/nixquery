@@ -268,7 +268,7 @@ is "path without a package" "$code" 2
 
 section "the first search"
 run search cowsay
-is "the first search downloads the list" "$out" "cowsay${t}3.8.4${t}installed${t}Program which generates ASCII pictures of a cow with a message"
+is "the first search downloads the list" "$out" "cowsay${t}3.8.4${t}installed${t}Program which generates c ASCII pictures of a cow with a message"
 is "the first search says so" "$err" "Rebuilding the search index: reading the packages of /config's flake inputs.
 Rebuilding the search index: downloading the package list of nixpkgs 1fbe61b."
 run_list
@@ -383,7 +383,7 @@ run search 'zen-browser#'
 is "search: a flake input" "$out" "zen-browser#twilight${t}1.28t${t}${t}Private web browser"
 run search calculator
 is "search: installed from a flake input" "$out" "gnome-calculator${t}49.1${t}${t}Application that solves mathematical equations
-tools#calc${t}49.1${t}installed${t}Calculator from another flake"
+tools#calc${t}49.1${t}installed${t}Calculator c from another  flake"
 
 run search widget
 is "search, piped, is not cut" "$(echo "$out" | wc -l | tr -d ' ')" 25
@@ -641,7 +641,7 @@ installed${t}no"
 run_tty info hello
 is "info on a terminal" "$out" "name                 hello
 version              2.12
-description          Friendly greeting
+description          Friendly [31m greeting
 from                 nixpkgs
 installed            no
 build dependencies   tool01 1, tool02 1, tool03 1,

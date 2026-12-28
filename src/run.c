@@ -115,6 +115,7 @@ void run_result_free(RunResult *result) {
 
 char *run_nix_error(const RunResult *result) {
   if (result->status == NOT_FOUND) return str_copy("Nix was not found; is it installed and on your PATH?");
+  str_clean(result->error, "\t\n");
   const char *text = result->error;
   for (const char *next = text; (next = strstr(next, "error:"));) text = next += strlen("error:");
   while (isspace((unsigned char)*text)) text++;
@@ -145,6 +146,7 @@ Running run_nix_file_start(const char *file, const NixArg *args, size_t count) {
 char *run_nix_file_finish(const Running *running, const Watcher *watcher, char **error) {
   RunResult result = run_finish(running, watcher);
   char *text = result.status == 0 ? str_copy(result.out) : NULL;
+  if (text) str_clean(text, "\t\n"); /* descriptions can contain anything */
   if (!text) *error = run_nix_error(&result);
   run_result_free(&result);
   return text;

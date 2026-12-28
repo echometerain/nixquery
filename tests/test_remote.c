@@ -71,6 +71,11 @@ int main(void) {
   check(REMOTE_NOT_PUBLISHED, "26.11.20261220.7777777", NULL);
   check(REMOTE_FAILED, "26.11pre5.abcdef0123", NULL); /* found, but its list cannot be read */
 
+  /* Codes that would control the terminal, also in the two bytes that UTF-8 has for some. */
+  publish("{\"packages\":{\"a\\u001b[1m\":{\"pname\":\"b\\u0007\",\"version\":\"1\\u007f\","
+          "\"meta\":{\"description\":\"\\u001b]0;x\\u0007 \\u009b31m na\\u00efve \\u4e2d\"}}}}", 0);
+  check(REMOTE_OK, VERSION, "a [1m\tb \t1 \t ]0;x    31m na\u00efve \u4e2d\n");
+
   /* Larger than what is unpacked at once, so packages are cut anywhere. */
   Buffer json = {0}, rows = {0};
   buffer_add(&json, "{\"packages\":{", 13);
