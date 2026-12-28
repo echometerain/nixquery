@@ -17,6 +17,11 @@ typedef struct {
   char *identity;   /* ...when these profiles were active; NULL if there are none */
 } Known;
 
+/* The fields of a package in packages. After them come its store paths. */
+enum { ROW_ORIGIN, ROW_MARK, ROW_INPUT, ROW_SET, ROW_SIZE, ROW_PNAME, ROW_VERSION, ROW_HIDDEN, ROW_FIELDS };
+/* Splits one. Returns the store paths, still joined by tabs, or NULL if the row is too short. */
+char *known_split_package(const char *row, char *field[ROW_FIELDS]);
+
 Known known_read(char *rows); /* cuts up rows, which may be NULL */
 Known known_load(const Config *config);
 /* Where a package comes from, as "input<TAB>set", or NULL. The key is a store path or

@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "files.h"
 #include "str.h"
 
 #define DEFAULT_NIXPKGS "nixpkgs"
@@ -36,30 +37,15 @@ static bool is_folder(const char *path) {
   return stat(path, &info) == 0 && S_ISDIR(info.st_mode);
 }
 
-bool folder_create(const char *folder) {
-  char *path = str_copy(folder);
-  for (char *slash = strchr(path + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
-    *slash = '\0';
-    mkdir(path, 0777);
-    *slash = '/';
-  }
-  mkdir(path, 0777);
-  return is_folder(path);
-}
-
 static char *config_file(void) {
   return str_format("%s/nixquery/config", user_folder("XDG_CONFIG_HOME", ".config"));
 }
 
-static bool has_flake(const char *folder) {
-  return access(str_format("%s/flake.nix", folder), F_OK) == 0;
-}
-
 static char *default_flake(void) {
-  if (has_flake("/etc/nixos")) return str_copy("/etc/nixos");
-  if (has_flake("/etc/nix-darwin")) return str_copy("/etc/nix-darwin");
+  if (has_file("/etc/nixos", "flake.nix")) return str_copy("/etc/nixos");
+  if (has_file("/etc/nix-darwin", "flake.nix")) return str_copy("/etc/nix-darwin");
   char *folder = str_format("%s/home-manager", user_folder("XDG_CONFIG_HOME", ".config"));
-  return has_flake(folder) ? folder : str_copy("");
+  return has_file(folder, "flake.nix") ? folder : str_copy("");
 }
 
 Config config_load(void) {
@@ -86,21 +72,10 @@ Config config_load(void) {
   return config;
 }
 
-/* Writes to another file first, so that a failure keeps the old settings. */
 bool config_save(const Config *config) {
-  char *path = config_file();
-  char *new_path = str_format("%s.new", path);
-  char *slash = strrchr(path, '/');
-  *slash = '\0';
-  bool saved = folder_create(path);
-  *slash = '/';
-
-  FILE *file = saved ? fopen(new_path, "w") : NULL;
-  if (file) {
-    if (!config->flake_is_default) fprintf(file, "flake=%s\n", config->flake);
-    if (!config->nixpkgs_is_default) fprintf(file, "nixpkgs=%s\n", config->nixpkgs);
-  }
-  return file && fclose(file) == 0 && rename(new_path, path) == 0;
+  const char *flake = config->flake_is_default ? "" : str_format("flake=%s\n", config->flake);
+  const char *nixpkgs = config->nixpkgs_is_default ? "" : str_format("nixpkgs=%s\n", config->nixpkgs);
+  return file_replace(config_file(), "%s%s", flake, nixpkgs);
 }
 
 char *config_absolute(const char *flake) {

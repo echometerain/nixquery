@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include "config.h"
+#include "files.h"
 #include "str.h"
 #include "test.h"
 

@@ -1,9 +1,9 @@
 #include "info.h"
 
-#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "files.h"
 #include "packages.h"
 #include "providers.h"
 #include "rows.h"
@@ -102,17 +102,15 @@ static void find_users(const Installed *installed, const char *pname, const char
 }
 
 /* Adds the names of the files in a folder of the package, without hidden ones such as
- * .firefox-wrapped. suffix may be NULL. */
+ * .firefox-wrapped. suffix: how they all end. */
 static StrList files_in(const Package *package, const char *folder, const char *suffix) {
   StrList files = {0};
   for (size_t i = 0; i < package->paths.count; i++) {
-    DIR *entries = opendir(str_format("%s/%s", package->paths.items[i], folder));
-    for (struct dirent *entry; entries && (entry = readdir(entries));) {
-      const char *end = strrchr(entry->d_name, '.');
-      bool wanted = *entry->d_name != '.' && (!suffix || (end && strcmp(end, suffix) == 0));
-      if (wanted && !list_has(&files, entry->d_name)) list_add(&files, entry->d_name);
+    StrList names = folder_names(str_format("%s/%s", package->paths.items[i], folder));
+    for (size_t j = 0; j < names.count; j++) {
+      const char *name = names.items[j];
+      if (*name != '.' && str_ends(name, suffix) && !list_has(&files, name)) list_add(&files, name);
     }
-    if (entries) closedir(entries);
   }
   list_sort(&files);
   return files;
@@ -141,8 +139,7 @@ static const Package *find_exact(const App *app, const Installed *installed, con
   bool possible = false;
   for (size_t i = 0; !possible && i < installed->count; i++) {
     const Package *other = &installed->items[i];
-    char *other_name = str_format("%s%s%s", other->pname, *other->version ? "-" : "", other->version);
-    possible = strcmp(other_name, full_name) == 0;
+    possible = strcmp(store_full_name(other->pname, other->version), full_name) == 0;
   }
   if (!possible) return NULL;
   StrList paths = query_paths(app, name, NULL, code);
@@ -199,7 +196,7 @@ static void add_row_values(Table *table, const App *app, const char *field, Rows
 
 /* Whether another package's copy of one of its commands or desktop entries is used. */
 static bool has_hidden_files(const Installed *installed, const Package *package) {
-  static const char *const folders[] = {"bin", DESKTOP_FOLDER}, *const suffixes[] = {NULL, DESKTOP_SUFFIX};
+  static const char *const folders[] = {"bin", DESKTOP_FOLDER}, *const suffixes[] = {"", DESKTOP_SUFFIX};
   StrList profiles = profiles_by_use(installed);
   bool hidden = package->hidden;
   for (int i = 0; i < 2; i++) {
@@ -234,7 +231,7 @@ static void add_size(Table *table, const App *app, const char *field, long long 
 static bool add_installed_fields(Table *table, const App *app, const Installed *installed, const Package *package,
                                  const char *name) {
   StrList providers = {0}; /* of its files: this package, or those that hide it */
-  add_files(table, app, installed, package, "bin", NULL, "binaries", &providers);
+  add_files(table, app, installed, package, "bin", "", "binaries", &providers);
   add_files(table, app, installed, package, DESKTOP_FOLDER, DESKTOP_SUFFIX, "desktop entries", &providers);
   for (size_t i = 0; i < installed->count; i++) {
     const Package *other = &installed->items[i];
@@ -392,8 +389,7 @@ static int query_other(const App *app, const Installed *installed, const char *n
   for (size_t i = 0; i < paths->count; i++) {
     const Package *package = installed_owner(installed, paths->items[i]);
     if (!package) continue;
-    *paths = (StrList){0};
-    for (size_t j = 0; j < package->paths.count; j++) list_add(paths, package->paths.items[j]);
+    *paths = package->paths;
     return store_references(paths, needed) ? FOUND : ERROR;
   }
   /* The other outputs, such as dev and debug, need more than the package does when it runs. */
@@ -409,9 +405,8 @@ int command_deps(const App *app, int argc, char **argv) {
   int code = FOUND;
   Installed installed = load_matched(app);
   const Package *package = installed_find(&installed, name, NULL);
-  StrList paths = {0}, needed = {0};
+  StrList paths = package ? package->paths : (StrList){0}, needed = {0};
   Rows rows = {0};
-  for (size_t i = 0; package && i < package->paths.count; i++) list_add(&paths, package->paths.items[i]);
 
   if (installed.failed) code = ERROR;
   else if (package) code = store_references(&paths, &needed) ? FOUND : ERROR;

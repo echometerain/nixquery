@@ -9,7 +9,7 @@ typedef struct {
 } Config;
 
 Config config_load(void);
-bool config_save(const Config *config); /* only values that are not defaults */
+bool config_save(const Config *config); /* only values that are not defaults; sets errno on failure */
 
 /* ".", "~/x", "/x" and existing folders become absolute; others stay as they are. */
 char *config_absolute(const char *flake);
@@ -19,6 +19,5 @@ char *config_absolute(const char *flake);
 char *user_name(void);
 
 char *user_folder(const char *variable, const char *fallback);
-bool folder_create(const char *folder); /* with its parents */
 
 #endif

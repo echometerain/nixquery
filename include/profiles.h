@@ -35,6 +35,10 @@ typedef struct {
   Closure closure;  /* of the profiles; empty unless they had to be read, or installed_closure_finish was called */
 } Installed;
 
+/* Where the profiles have desktop entries. */
+#define DESKTOP_FOLDER "share/applications"
+#define DESKTOP_SUFFIX ".desktop"
+
 /* The active profiles, resolved, joined by ':'. Does not run Nix. */
 char *profiles_identity(void);
 

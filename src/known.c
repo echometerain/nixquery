@@ -22,12 +22,17 @@ const char *source_find(const StrList *sources, const char *key) {
   return NULL;
 }
 
-/* The sources in an "origin, mark, input, set, size, pname, version, hidden, store path..." row, which
- * are still right after a change to another profile. */
+char *known_split_package(const char *row, char *field[ROW_FIELDS]) {
+  char *rest = str_copy(row);
+  for (int i = 0; i < ROW_FIELDS; i++) field[i] = str_next(&rest, '\t');
+  return rest;
+}
+
+/* The sources of an installed package are still right after a change to another profile. */
 static void add_package_sources(Known *known, const char *row) {
-  char *rest = str_copy(row), *field[8];
-  for (int i = 0; i < 8; i++) field[i] = str_next(&rest, '\t');
-  for (const char *path; (path = str_next(&rest, '\t'));) source_add(&known->sources, path, field[2], field[3]);
+  char *field[ROW_FIELDS], *paths = known_split_package(row, field);
+  for (const char *path; (path = str_next(&paths, '\t'));)
+    source_add(&known->sources, path, field[ROW_INPUT], field[ROW_SET]);
 }
 
 static void add_row(Known *known, char *row) {

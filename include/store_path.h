@@ -9,6 +9,7 @@ typedef struct {
 } StoreName;
 
 StoreName store_name_parse(const char *path);
+char *store_full_name(const char *pname, const char *version); /* "jq-1.8.2"; version may be "" */
 
 /* Whether the name may end with an output that store_name_parse does not know, such as "host" in
  * "bind-9.20-host". Only the derivation that made it tells. */

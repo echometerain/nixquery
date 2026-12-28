@@ -5,11 +5,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "files.h"
 #include "store_path.h"
-
-bool has_file(const char *folder, const char *file) {
-  return access(str_format("%s/%s", folder, file), F_OK) == 0;
-}
 
 /* Replaces the first link in a store path by its target. False if there is none. */
 static bool follow_one_link(char **path) {
@@ -50,9 +47,8 @@ StrList profiles_by_use(const Installed *installed) {
   const char *variable = getenv("PATH");
   char *folders = str_copy(variable ? variable : ""), *rest = folders;
   for (char *folder; (folder = str_next(&rest, ':'));) {
-    size_t length = strlen(folder);
-    if (length <= 4 || strcmp(folder + length - 4, "/bin") != 0) continue;
-    folder[length - 4] = '\0'; /* bin itself may be a link that leaves the profile */
+    if (!str_ends(folder, "/bin")) continue;
+    *strrchr(folder, '/') = '\0'; /* bin itself may be a link that leaves the profile */
     char *profile = realpath(folder, NULL);
     if (profile && list_has(&installed->profiles, profile) && !list_has(&ordered, profile))
       list_add(&ordered, profile);

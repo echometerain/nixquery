@@ -127,12 +127,6 @@ static size_t parse_limit(const char *text) {
   return *end == '\0' && number > 0 ? (size_t)number : 0;
 }
 
-static const char *join_words(const StrList *words) {
-  const char *text = words->items[0];
-  for (size_t i = 1; i < words->count; i++) text = str_format("%s %s", text, words->items[i]);
-  return text;
-}
-
 static void print_results(const Results *results, size_t limit, const App *app) {
   Table *table = table_new(3);
   const char *installed = app->ui.terminal ? "[installed]" : "installed";
@@ -187,7 +181,7 @@ int command_search(const App *app, int argc, char **argv) {
   if (!has_set) merge_duplicates(&results);
   if (results.count) qsort(results.items, results.count, sizeof *results.items, compare_results);
 
-  const char *text = join_words(&words);
+  const char *text = list_join(&words, " ");
   if (results.count == 0) ui_error("no package matches \"%s\"", text);
   else if (similar) ui_note("No match for \"%s\". Similar names:", text);
   print_results(&results, limit, app);

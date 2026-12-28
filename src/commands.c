@@ -1,11 +1,11 @@
 #include "commands.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "files.h"
 #include "info.h"
 #include "match.h"
 #include "providers.h"
@@ -231,18 +231,16 @@ static bool add_providers(Table *table, const Installed *installed, const StrLis
 /* The profiles' desktop entries with part in their name. The .desktop of either does not count. */
 static StrList find_desktop_entries(const StrList *profiles, const char *name) {
   StrList files = {0};
-  char *part = str_copy(name), *ending = strrchr(part, '.');
-  if (ending && strcmp(ending, DESKTOP_SUFFIX) == 0) *ending = '\0';
+  char *part = str_copy(name);
+  if (str_ends(part, DESKTOP_SUFFIX)) *strrchr(part, '.') = '\0';
   for (size_t i = 0; *part && i < profiles->count; i++) {
-    DIR *entries = opendir(str_format("%s/" DESKTOP_FOLDER, profiles->items[i]));
-    for (struct dirent *entry; entries && (entry = readdir(entries));) {
-      const char *suffix = strrchr(entry->d_name, '.');
-      if (!suffix || strcmp(suffix, DESKTOP_SUFFIX) != 0) continue;
-      char *file = str_format(DESKTOP_FOLDER "/%s", entry->d_name);
-      char *own_name = str_format("%.*s", (int)(suffix - entry->d_name), entry->d_name);
+    StrList names = folder_names(str_format("%s/" DESKTOP_FOLDER, profiles->items[i]));
+    for (size_t j = 0; j < names.count; j++) {
+      char *own_name = names.items[j], *file = str_format(DESKTOP_FOLDER "/%s", own_name);
+      if (!str_ends(own_name, DESKTOP_SUFFIX)) continue;
+      *strrchr(own_name, '.') = '\0';
       if (str_contains(own_name, part) && !list_has(&files, file)) list_add(&files, file);
     }
-    if (entries) closedir(entries);
   }
   list_sort(&files);
   return files;

@@ -1,6 +1,5 @@
 #include "profiles.h"
 
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,6 +7,7 @@
 #include <yyjson.h>
 
 #include "config.h"
+#include "files.h"
 #include "run.h"
 #include "store_path.h"
 #include "ui.h"
@@ -122,11 +122,7 @@ static StrList read_manifest(const char *profile) {
   StrList sources = {0};
   FILE *file = fopen(str_format("%s/manifest.json", profile), "r");
   if (!file) return sources;
-  Buffer buffer = {0};
-  char chunk[4096];
-  for (size_t count; (count = fread(chunk, 1, sizeof chunk, file)) > 0;) buffer_add(&buffer, chunk, count);
-  fclose(file);
-  char *text = buffer_text(&buffer);
+  char *text = file_rest(file);
   yyjson_doc *json = yyjson_read(text, strlen(text), 0);
   free(text);
   /* An object in newer versions, else an array. */
@@ -162,7 +158,7 @@ static void set_source(Package *package, const char *source) {
 /* first: where the packages of the current profile start. */
 static void add_path(Installed *installed, size_t first, const Known *known, const StrList *manifest,
                      Origin origin, const char *path, const StoreName *name) {
-  char *full_name = str_format("%s%s%s", name->pname, *name->version ? "-" : "", name->version);
+  char *full_name = store_full_name(name->pname, name->version);
   Mark mark = find_mark(known, origin, full_name, name->pname);
   Package *package = (Package *)installed_owner(installed, path);
   bool is_known = package != NULL;
@@ -190,18 +186,13 @@ static void add_path(Installed *installed, size_t first, const Known *known, con
   if (!is_known) list_add(&package->paths, path);
 }
 
-static bool ends_with(const char *text, const char *end) {
-  size_t length = strlen(text), end_length = strlen(end);
-  return length >= end_length && strcmp(text + length - end_length, end) == 0;
-}
-
 static bool is_home_manager(const char *path) {
-  return ends_with(path, "-home-manager-path");
+  return str_ends(path, "-home-manager-path");
 }
 
 static bool is_generated(const char *path) {
-  return ends_with(path, "-env-manifest.nix") || ends_with(path, "-user-environment") ||
-         ends_with(path, "-manifest.json");
+  return str_ends(path, "-env-manifest.nix") || str_ends(path, "-user-environment") ||
+         str_ends(path, "-manifest.json");
 }
 
 bool is_part_of_profile(const Installed *installed, const char *path) {
@@ -212,7 +203,8 @@ static void add_managed(Installed *installed, const char *path) {
   installed->managed = str_format("%s%s:", installed->managed, path);
 }
 
-static void add_references(Installed *installed, size_t first, const Known *known, Origin origin, const char *profile) {
+static void add_references(Installed *installed, size_t first, const Known *known, Origin origin,
+                           const char *profile) {
   StrList references = {0}, manifest = read_manifest(profile);
   closure_references(&installed->closure, &(StrList){(char *[]){(char *)profile}, 1}, &references);
   StoreName *names = store_names(&references, &installed->closure);
@@ -243,19 +235,13 @@ static StrList active_profiles(Origin from[PROFILE_COUNT]) {
   return profiles;
 }
 
-static char *join(const StrList *list) {
-  char *text = str_copy("");
-  for (size_t i = 0; i < list->count; i++) text = str_format("%s%s%s", text, i ? ":" : "", list->items[i]);
-  return text;
-}
-
 char *profiles_identity(void) {
   Origin from[PROFILE_COUNT];
   StrList profiles = active_profiles(from);
-  return join(&profiles);
+  return list_join(&profiles, ":");
 }
 
-/* Writes "package, origin, mark, input, set, size, pname, version, hidden, store path..." rows. */
+/* Writes "package" rows, with the fields that known.h lists, then the store paths. */
 void installed_rows(const Installed *installed, Buffer *rows) {
   for (size_t i = 0; i < installed->count; i++) {
     const Package *package = &installed->items[i];
@@ -270,43 +256,37 @@ void installed_rows(const Installed *installed, Buffer *rows) {
   }
 }
 
-static bool exists(const char *path) {
-  return access(path, F_OK) == 0;
-}
-
 /* Whether the text is one digit, of most or less. */
 static bool is_number(const char *text, int most) {
   return *text >= '0' && *text <= '0' + most && !text[1];
 }
 
 static void add_row(Installed *installed, const char *row) {
-  char *rest = str_copy(row), *field[8];
-  for (int i = 0; i < 8; i++) field[i] = str_next(&rest, '\t');
+  char *field[ROW_FIELDS], *paths = known_split_package(row, field);
   /* The file may be damaged. */
-  if (rest && is_number(field[0], FROM_DEFAULT) && is_number(field[1], MARK_MANUAL)) {
-    Package package = {
-      .input = field[2],
-      .set = field[3],
-      .size = atoll(field[4]),
-      .pname = field[5],
-      .version = field[6],
-      .origin = (Origin)(*field[0] - '0'),
-      .mark = (Mark)(*field[1] - '0'),
-      .hidden = *field[7] == '1',
-    };
-    /* No profile keeps a hidden package from being garbage-collected. */
-    for (const char *path; (path = str_next(&rest, '\t'));)
-      if (!package.hidden || exists(path)) list_add(&package.paths, path);
-    installed->items = array_grow(installed->items, installed->count, sizeof *installed->items);
-    if (package.paths.count) installed->items[installed->count++] = package;
-  }
+  if (!paths || !is_number(field[ROW_ORIGIN], FROM_DEFAULT) || !is_number(field[ROW_MARK], MARK_MANUAL)) return;
+  Package package = {
+    .input = field[ROW_INPUT],
+    .set = field[ROW_SET],
+    .size = atoll(field[ROW_SIZE]),
+    .pname = field[ROW_PNAME],
+    .version = field[ROW_VERSION],
+    .origin = (Origin)(*field[ROW_ORIGIN] - '0'),
+    .mark = (Mark)(*field[ROW_MARK] - '0'),
+    .hidden = *field[ROW_HIDDEN] == '1',
+  };
+  /* No profile keeps a hidden package from being garbage-collected. */
+  for (const char *path; (path = str_next(&paths, '\t'));)
+    if (!package.hidden || access(path, F_OK) == 0) list_add(&package.paths, path);
+  installed->items = array_grow(installed->items, installed->count, sizeof *installed->items);
+  if (package.paths.count) installed->items[installed->count++] = package;
 }
 
 /* The name and version without what tells a wrapper from what it wraps: "firefox-162.0" for
  * "firefox-unwrapped-162.0", "gcc-14.4" for "gcc-wrapper-14.4". */
 static char *plain_name(const char *pname, const char *version) {
   static const char *const markers[] = {"-unwrapped", "-wrapped", "-wrapper"};
-  char *name = str_format("%s%s%s", pname, *version ? "-" : "", version);
+  char *name = store_full_name(pname, version);
   for (size_t i = 0; i < sizeof markers / sizeof *markers; i++) {
     size_t length = strlen(markers[i]);
     for (char *found = name; (found = strstr(found, markers[i]));) {
@@ -335,19 +315,18 @@ static void set_size(const Installed *installed, const Closure *closure, Package
 
 static bool in_a_profile(const Installed *installed, const char *file) {
   for (size_t i = 0; i < installed->profiles.count; i++)
-    if (exists(str_format("%s/%s", installed->profiles.items[i], file))) return true;
+    if (has_file(installed->profiles.items[i], file)) return true;
   return false;
 }
 
 /* Counts the commands or desktop entries in a folder of a store path, and those that a profile has too. */
 static void count_files(const Installed *installed, const char *path, const char *folder, int *all, int *provided) {
-  DIR *entries = opendir(str_format("%s/%s", path, folder));
-  for (struct dirent *entry; entries && (entry = readdir(entries));) {
-    if (*entry->d_name == '.') continue;
+  StrList names = folder_names(str_format("%s/%s", path, folder));
+  for (size_t i = 0; i < names.count; i++) {
+    if (*names.items[i] == '.') continue;
     ++*all;
-    if (in_a_profile(installed, str_format("%s/%s", folder, entry->d_name))) ++*provided;
+    if (in_a_profile(installed, str_format("%s/%s", folder, names.items[i]))) ++*provided;
   }
-  if (entries) closedir(entries);
 }
 
 /* The store paths of a package that no profile refers to, from the end of a Known's unused, if that is
@@ -357,10 +336,10 @@ static StrList hidden_paths(const Installed *installed, char *rest) {
   StrList paths = {0};
   int all = 0, provided = 0;
   for (const char *path; (path = str_next(&rest, '\t'));) {
-    if (!exists(path) || installed_owner(installed, path)) continue;
+    if (access(path, F_OK) != 0 || installed_owner(installed, path)) continue;
     list_add(&paths, path);
     count_files(installed, path, "bin", &all, &provided);
-    count_files(installed, path, "share/applications", &all, &provided);
+    count_files(installed, path, DESKTOP_FOLDER, &all, &provided);
   }
   return all > 0 && provided == all ? paths : (StrList){0};
 }
@@ -404,7 +383,7 @@ bool installed_closure_finish(Installed *installed, const Running *running) {
 static Installed load(const Known *known, const Installed *before) {
   Origin from[PROFILE_COUNT];
   Installed installed = {.profiles = active_profiles(from)};
-  installed.identity = join(&installed.profiles);
+  installed.identity = list_join(&installed.profiles, ":");
   installed.managed = str_copy("");
   if (known->packages.count && known->identity && strcmp(known->identity, installed.identity) == 0) {
     for (size_t i = 0; i < known->packages.count; i++) add_row(&installed, known->packages.items[i]);

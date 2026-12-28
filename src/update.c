@@ -230,8 +230,7 @@ static char *names_in_profiles(const Installed *installed) {
   for (size_t i = 0; i < installed->count; i++) {
     const Package *package = &installed->items[i];
     if (package->hidden) continue;
-    char *name = str_format("%s%s%s\n", package->pname, *package->version ? "-" : "", package->version);
-    buffer_add(&names, name, strlen(name));
+    buffer_add_field(&names, store_full_name(package->pname, package->version), "\n");
   }
   return buffer_text(&names);
 }

@@ -101,6 +101,11 @@ bool str_contains(const char *text, const char *part) {
   return false;
 }
 
+bool str_ends(const char *text, const char *end) {
+  size_t length = strlen(text), end_length = strlen(end);
+  return length >= end_length && strcmp(text + length - end_length, end) == 0;
+}
+
 void buffer_add(Buffer *buffer, const void *data, size_t length) {
   if (buffer->length + length >= buffer->capacity) {
     buffer->capacity = 2 * (buffer->length + length) + 64;
@@ -142,6 +147,12 @@ static int compare_items(const void *a, const void *b) {
 
 void list_sort(StrList *list) {
   if (list->count) qsort(list->items, list->count, sizeof *list->items, compare_items);
+}
+
+char *list_join(const StrList *list, const char *separator) {
+  char *text = str_copy("");
+  for (size_t i = 0; i < list->count; i++) text = str_format("%s%s%s", text, i ? separator : "", list->items[i]);
+  return text;
 }
 
 bool list_has_sorted(const StrList *list, const char *item) {

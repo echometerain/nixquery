@@ -36,6 +36,7 @@ headers = include_directories('include')
 lib = static_library('nixquery',
   commit_header,
   'src/str.c',
+  'src/files.c',
   'src/store_path.c',
   'src/closure.c',
   'src/match.c',

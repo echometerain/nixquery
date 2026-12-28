@@ -36,6 +36,7 @@ char *str_next(char **rest, char separator);  /* cuts the next field in place; N
 void str_clean(char *text, const char *keep);
 bool str_contains(const char *text, const char *part);  /* ignores ASCII case */
 bool str_starts(const char *text, const char *prefix);  /* ignores ASCII case */
+bool str_ends(const char *text, const char *end);
 
 void buffer_add(Buffer *buffer, const void *data, size_t length);
 /* Adds a field of a row: the text (may be NULL) without control characters, then end. */
@@ -45,6 +46,7 @@ char *buffer_text(Buffer *buffer); /* never NULL; free it */
 void list_add(StrList *list, const char *item);  /* copies item */
 bool list_has(const StrList *list, const char *item);
 void list_sort(StrList *list);
+char *list_join(const StrList *list, const char *separator);
 bool list_has_sorted(const StrList *list, const char *item); /* fast, for a sorted list */
 
 #endif

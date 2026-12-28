@@ -7,11 +7,6 @@
 
 /* Finds the packages that files in the profiles come from. */
 
-#define DESKTOP_FOLDER "share/applications"
-#define DESKTOP_SUFFIX ".desktop"
-
-bool has_file(const char *folder, const char *file);
-
 /* The profiles in the order in which the shell looks for commands in them. */
 StrList profiles_by_use(const Installed *installed);
 

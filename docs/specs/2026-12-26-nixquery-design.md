@@ -559,6 +559,7 @@ prefer clear code to clever code. The code is in `src`, and its headers are in `
 | `match.c` | Search matching, typo distance and ranking |
 | `config.c` | Reads and writes the settings file |
 | `str.c` | String and list helpers |
+| `files.c` | Reads folders, and replaces files in one step |
 | `run.c` | Runs a program and returns its output |
 | `ui.c` | Columns, colour, hints and errors |
 | `nix/*.nix` | The Nix expressions for the update steps and `info` |

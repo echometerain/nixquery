@@ -50,6 +50,10 @@ StoreName store_name_parse(const char *path) {
   };
 }
 
+char *store_full_name(const char *pname, const char *version) {
+  return str_format("%s%s%s", pname, *version ? "-" : "", version);
+}
+
 bool store_name_ambiguous(const char *path) {
   StoreName name = store_name_parse(path);
   return !*name.output && strchr(*name.version ? name.version : name.pname, '-');

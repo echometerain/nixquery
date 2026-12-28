@@ -52,12 +52,9 @@ void rows_merge(Rows *rows) {
 
 /* The row's outputs, such as "bin, lib"; "" if it is only the main one. */
 static const char *join_outputs(Row *row, const char *separator) {
-  const char *text = "";
-  if (row->outputs.count == 1 && strcmp(row->outputs.items[0], "out") == 0) return text;
+  if (row->outputs.count == 1 && strcmp(row->outputs.items[0], "out") == 0) return "";
   list_sort(&row->outputs);
-  for (size_t i = 0; i < row->outputs.count; i++)
-    text = str_format("%s%s%s", text, i ? separator : "", row->outputs.items[i]);
-  return text;
+  return list_join(&row->outputs, separator);
 }
 
 const char *version_with_outputs(Row *row) {

@@ -10,6 +10,7 @@
 
 #include "commit.h"
 #include "config.h"
+#include "files.h"
 #include "str.h"
 #include "ui.h"
 
@@ -48,12 +49,7 @@ char *cache_key(const char *name) {
 char *cache_rows(const char *name) {
   char *key = NULL;
   FILE *file = open_cache(name, &key);
-  if (!file) return NULL;
-  Buffer rows = {0};
-  char chunk[65536];
-  for (size_t count; (count = fread(chunk, 1, sizeof chunk, file)) > 0;) buffer_add(&rows, chunk, count);
-  fclose(file);
-  return buffer_text(&rows);
+  return file ? file_rest(file) : NULL;
 }
 
 long cache_age(const char *name) {
@@ -65,19 +61,7 @@ long cache_age(const char *name) {
 
 bool cache_write(const char *name, const char *key, const char *rows) {
   char *path = cache_path(name);
-  char *new_path = str_format("%s.%ld", path, (long)getpid());
-  char *slash = strrchr(path, '/');
-  *slash = '\0';
-  bool written = folder_create(path);
-  *slash = '/';
-  FILE *file = written ? fopen(new_path, "w") : NULL;
-  if (file) fprintf(file, MADE_BY "%s\n%s", key, rows);
-  written = file && !ferror(file);
-  if (file && fclose(file) != 0) written = false;
-  written = written && rename(new_path, path) == 0;
-  if (!written) {
-    ui_error("cannot write %s: %s", path, strerror(errno));
-    unlink(new_path);
-  }
+  bool written = file_replace(path, MADE_BY "%s\n%s", key, rows);
+  if (!written) ui_error("cannot write %s: %s", path, strerror(errno));
   return written;
 }

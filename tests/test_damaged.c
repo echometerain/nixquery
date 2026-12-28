@@ -9,6 +9,7 @@
 
 #include "cache.h"
 #include "commands.h"
+#include "files.h"
 #include "match.h"
 #include "profiles.h"
 #include "remote.h"

@@ -1,4 +1,5 @@
 #include "config.h"
+#include "files.h"
 
 #include <stdlib.h>
 #include <unistd.h>
