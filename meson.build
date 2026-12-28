@@ -11,6 +11,7 @@ add_project_arguments(
   '-DNIXQUERY_VERSION="@0@"'.format(meson.project_version()),
   '-DNIXQUERY_NIX_DIR="@0@"'.format(nix_dir),
   language: 'c')
+add_project_arguments('-Wshadow', '-Wconversion', '-Wmissing-prototypes', language: 'c')
 
 if host_machine.system() == 'darwin'
   # Without it macOS hides what is not in POSIX, such as getting the terminal's width.

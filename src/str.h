@@ -30,7 +30,7 @@ typedef struct {
 } StrList;
 
 char *str_copy(const char *s);
-char *str_format(const char *format, ...);
+char *str_format(const char *format, ...) __attribute__((format(printf, 1, 2)));
 char *str_next(char **rest, char separator);  /* cuts the next field in place; NULL at the end */
 bool str_contains(const char *text, const char *part);  /* ignores ASCII case */
 bool str_starts(const char *text, const char *prefix);  /* ignores ASCII case */

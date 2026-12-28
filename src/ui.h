@@ -10,10 +10,14 @@ typedef struct {
 } Ui;
 
 Ui ui_start(void);
-void ui_error(const char *format, ...); /* "n$: ..." on stderr */
-void ui_warn(const char *format, ...);  /* "n$: warning: ..." on stderr */
-void ui_note(const char *format, ...);  /* as given, on stderr */
-void ui_hint(const Ui *ui, const char *format, ...); /* stderr, only on a terminal */
+/* "n$: ..." on stderr */
+void ui_error(const char *format, ...) __attribute__((format(printf, 1, 2)));
+/* "n$: warning: ..." on stderr */
+void ui_warn(const char *format, ...) __attribute__((format(printf, 1, 2)));
+/* as given, on stderr */
+void ui_note(const char *format, ...) __attribute__((format(printf, 1, 2)));
+/* stderr, only on a terminal */
+void ui_hint(const Ui *ui, const char *format, ...) __attribute__((format(printf, 2, 3)));
 
 /* A progress bar on stderr, only on a terminal. It is erased at the end. */
 typedef struct {
