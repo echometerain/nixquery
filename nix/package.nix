@@ -19,6 +19,7 @@ stdenv.mkDerivation {
     fileset = lib.fileset.unions [
       ../meson.build
       ../meson.options
+      ../include
       ../src
       ../man
       ../completions

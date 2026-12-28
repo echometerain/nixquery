@@ -28,10 +28,11 @@ deps = [
 commit = get_option('commit')
 commit_header = vcs_tag(
   command: commit != '' ? ['echo', commit] : ['git', 'describe', '--always', '--dirty', '--abbrev=40', '--exclude=*'],
-  input: 'src/commit.h.in',
+  input: 'include/commit.h.in',
   output: 'commit.h',
   fallback: 'unknown')
 
+headers = include_directories('include')
 lib = static_library('nixquery',
   commit_header,
   'src/str.c',
@@ -52,15 +53,16 @@ lib = static_library('nixquery',
   'src/search.c',
   'src/info.c',
   'src/commands.c',
-  dependencies: deps)
+  include_directories: headers, dependencies: deps)
 
-n = executable('n$', 'src/main.c', link_with: lib, dependencies: deps, install: true)
+n = executable('n$', 'src/main.c', include_directories: headers, link_with: lib, dependencies: deps,
+  install: true)
 
 encoder = dependency('libbrotlienc') # only for tests
 
 foreach name : ['store_path', 'match', 'run', 'ui', 'config', 'profiles', 'packages', 'remote', 'damaged']
   test(name, executable('test_' + name, 'tests/test_' + name + '.c',
-    include_directories: 'src', link_with: lib, dependencies: [deps, encoder]),
+    include_directories: headers, link_with: lib, dependencies: [deps, encoder]),
     env: {'TEST_DIR': meson.current_source_dir() / 'tests'},
     timeout: 120)
 endforeach
