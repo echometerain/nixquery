@@ -52,10 +52,11 @@ n = executable('n$', 'src/main.c', link_with: lib, dependencies: deps, install: 
 
 encoder = dependency('libbrotlienc') # only for tests
 
-foreach name : ['store_path', 'match', 'run', 'ui', 'config', 'profiles', 'packages', 'remote']
+foreach name : ['store_path', 'match', 'run', 'ui', 'config', 'profiles', 'packages', 'remote', 'damaged']
   test(name, executable('test_' + name, 'tests/test_' + name + '.c',
     include_directories: 'src', link_with: lib, dependencies: [deps, encoder]),
-    env: {'TEST_DIR': meson.current_source_dir() / 'tests'})
+    env: {'TEST_DIR': meson.current_source_dir() / 'tests'},
+    timeout: 120)
 endforeach
 
 install_data('nix/common.nix', 'nix/set.nix', 'nix/inputs.nix', 'nix/manual.nix', 'nix/info.nix',

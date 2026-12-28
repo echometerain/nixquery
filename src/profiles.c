@@ -285,10 +285,16 @@ static bool exists(const char *path) {
   return access(path, F_OK) == 0;
 }
 
+/* Whether the text is one digit, of most or less. */
+static bool is_number(const char *text, int most) {
+  return *text >= '0' && *text <= '0' + most && !text[1];
+}
+
 static void add_row(Installed *installed, const char *row) {
   char *rest = str_copy(row), *field[8];
   for (int i = 0; i < 8; i++) field[i] = str_next(&rest, '\t');
-  if (rest) {
+  /* The file may be damaged. */
+  if (rest && is_number(field[0], FROM_DEFAULT) && is_number(field[1], MARK_MANUAL)) {
     Package package = {
       .input = field[2],
       .set = field[3],

@@ -73,9 +73,9 @@ bool store_name_from_deriver(const char *path, const char *deriver, StoreName *n
 }
 
 const char *store_output(const char *path, const char *pname, const char *version) {
-  const char *rest = base_name(path) + strlen(pname);
-  if (*version) rest += 1 + strlen(version);
-  return *rest == '-' ? rest + 1 : "";
+  const char *base = base_name(path);
+  size_t length = strlen(pname) + (*version ? 1 + strlen(version) : 0);
+  return strlen(base) > length && base[length] == '-' ? base + length + 1 : "";
 }
 
 const char *store_dir(void) {
