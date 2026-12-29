@@ -57,25 +57,29 @@ has_text() { # WHAT TEXT PART
 }
 section() { [ $failures -eq 0 ] || { echo "stopping before: $1" >&2; exit 1; }; }
 
-# same_with_old ARGUMENT...: an older Nix, without path-info --json-format, changes nothing
+# same_with_old ARGUMENT...: an older Nix or Lix, without path-info --json-format, changes nothing
 same_with_old() {
   run "$@"
   expected=$out$err$code
-  export STUB_FAIL=path-info-old
-  run "$@"
+  for STUB_FAIL in path-info-old path-info-lix; do
+    export STUB_FAIL
+    run "$@"
+    is "$*: the same with STUB_FAIL=$STUB_FAIL" "$out$err$code" "$expected"
+  done
   unset STUB_FAIL
-  is "$*: the same with an older Nix" "$out$err$code" "$expected"
 }
 
 # same_rebuild_with_old: the same for the list of installed packages
 same_rebuild_with_old() {
   rm "$installed"; run list
   expected=$out$err$(cat "$installed")
-  rm "$installed"
-  export STUB_FAIL=path-info-old
-  run list
+  for STUB_FAIL in path-info-old path-info-lix; do
+    export STUB_FAIL
+    rm "$installed"
+    run list
+    is "list, read again: the same with STUB_FAIL=$STUB_FAIL" "$out$err$(cat "$installed")" "$expected"
+  done
   unset STUB_FAIL
-  is "list, read again: the same with an older Nix" "$out$err$(cat "$installed")" "$expected"
 }
 
 section "path and has with nothing cached"

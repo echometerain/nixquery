@@ -116,14 +116,15 @@ static void test_cache(void) {
 /* Puts programs in place of Nix's, that print the files in the folder answers. */
 static void replace_nix(void) {
   static const char script[] = "#!/bin/sh\ncat \"$ANSWERS/${0##*/}\"\n";
-  write_file("bin/nix-instantiate", script, strlen(script));
-  write_file("bin/nix-store", script, strlen(script));
-  CHECK(chmod(str_format("%s/bin/nix-instantiate", base), 0755) == 0);
-  CHECK(chmod(str_format("%s/bin/nix-store", base), 0755) == 0);
+  static const char *const names[] = {"nix", "nix-instantiate", "nix-store"};
+  for (int i = 0; i < 3; i++) {
+    char *program = str_format("bin/%s", names[i]);
+    write_file(program, script, strlen(script));
+    write_file(str_format("answers/%s", names[i]), "", 0);
+    CHECK(chmod(str_format("%s/%s", base, program), 0755) == 0);
+  }
   setenv("ANSWERS", str_format("%s/answers", base), 1);
   setenv("PATH", str_format("%s/bin:%s", base, getenv("PATH")), 1);
-  write_file("answers/nix-instantiate", "", 0);
-  write_file("answers/nix-store", "", 0);
 }
 
 static void test_nix(void) {
@@ -134,7 +135,29 @@ static void test_nix(void) {
                            base, base, base);
   char *manifest = str_format("{\"version\":3,\"elements\":{\"a\":{\"attrPath\":\"legacyPackages.x86_64-linux.kdePackages.kate\","
                               "\"originalUrl\":\"flake:nixpkgs\",\"storePaths\":[\"%s/store/" HASH "-firefox-162.0\"]}}}", base);
-  for (int i = 0; i < 40; i++) {
+  /* What nix path-info says, in the layouts of the current Nix, of older ones, and of Lix. */
+  static const char *const starts[] = {"{\"info\":{", "{", "["}, *const ends[] = {"},\"version\":2}", "}", "]"};
+  static const char *const names[] = {"user-environment", "firefox-162.0", "bind-9.20-host"};
+  char *closures[3];
+  for (int i = 0; i < 3; i++) {
+    char *folder = i ? str_format("%s/store/", base) : str_copy("");
+    closures[i] = str_copy(starts[i]);
+    for (int j = 0; j < 3; j++) {
+      char *path = str_format("%s" HASH "-%s", folder, names[j]);
+      char *references = j ? str_copy("") : str_format("\"%s" HASH "-%s\",\"%s" HASH "-%s\"", folder, names[1], folder, names[2]);
+      closures[i] = str_format("%s%s%s\"%s\"%s\"deriver\":\"%s" HASH "-bind-9.20.drv\",\"narSize\":%d,\"references\":[%s]}",
+                               closures[i], j ? "," : "", i == 2 ? "{\"path\":" : "", path, i == 2 ? "," : ":{", folder,
+                               1000 + j, references);
+    }
+    closures[i] = str_format("%s%s", closures[i], ends[i]);
+    /* Undamaged, it is understood: else what follows would test nothing. */
+    write_file("answers/nix", closures[i], strlen(closures[i]));
+    Closure closure = {0};
+    CHECK(closure_load(&(StrList){(char *[]){str_format("%s/store/" HASH "-user-environment", base)}, 1}, &closure));
+    CHECK(closure.count == 3);
+  }
+  for (int i = 0; i < 120; i++) {
+    write_damaged("answers/nix", closures[i % 3]);
     write_damaged("answers/nix-instantiate", info);
     write_damaged("answers/nix-store", paths);
     write_damaged("store/" HASH "-user-environment/manifest.json", manifest);

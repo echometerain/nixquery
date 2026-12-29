@@ -37,7 +37,7 @@ const StorePath *closure_find(const Closure *closure, const char *path) {
   return closure->count ? bsearch(&wanted, closure->items, closure->count, sizeof wanted, compare_paths) : NULL;
 }
 
-/* Layout 2 has names without the folder. */
+/* Only layout 2 has names without the folder. */
 static char *full_path(const char *name) {
   return *name == '/' ? str_copy(name) : str_format("%s/%s", store_dir(), name);
 }
@@ -55,29 +55,46 @@ static bool read_references(const Closure *closure, StorePath *item, yyjson_val 
   return true;
 }
 
-/* {"info": {NAME: {"deriver": NAME or null, "narSize": NUMBER, "references": [NAME, ...], ...}, ...}, ...}
- * Layout 1, from an older Nix, is only what "info" has here, with whole paths. Returns an empty closure if
- * it is neither. */
-static Closure read_closure(yyjson_val *root) {
-  yyjson_val *info = yyjson_obj_get(root, "info");
+/* A store path in the JSON. */
+typedef struct {
+  const char *name;
+  yyjson_val *value; /* {"deriver": NAME or null, "narSize": NUMBER, "references": [NAME, ...], ...} */
+} Item;
+
+/* Finds the store paths in any of the layouts:
+ *   2: {"info": {NAME: VALUE, ...}, ...}
+ *   1: {PATH: VALUE, ...}, from an older Nix
+ *   [{"path": PATH, and the rest of VALUE}, ...], from Lix */
+static Item *find_items(yyjson_val *root, size_t *count) {
+  yyjson_val *info = yyjson_obj_get(root, "info"), *name, *value;
   if (!info) info = root;
-  Closure closure = {.items = arena_alloc(yyjson_obj_size(info) + 1, sizeof *closure.items)};
-  yyjson_obj_iter names = yyjson_obj_iter_with(info);
-  for (yyjson_val *name; (name = yyjson_obj_iter_next(&names));) {
-    yyjson_val *value = yyjson_obj_iter_get_val(name), *size = yyjson_obj_get(value, "narSize");
-    const char *deriver = yyjson_get_str(yyjson_obj_get(value, "deriver"));
-    if (!yyjson_is_int(size)) return (Closure){0};
+  *count = yyjson_is_arr(info) ? yyjson_arr_size(info) : yyjson_obj_size(info);
+  Item *items = arena_alloc(*count + 1, sizeof *items);
+  size_t i, size;
+  yyjson_arr_foreach(info, i, size, value) items[i] = (Item){yyjson_get_str(yyjson_obj_get(value, "path")), value};
+  yyjson_obj_foreach(info, i, size, name, value) items[i] = (Item){yyjson_get_str(name), value};
+  return items;
+}
+
+/* Returns an empty closure if the JSON has something else. */
+static Closure read_closure(yyjson_val *root) {
+  size_t count;
+  Item *items = find_items(root, &count);
+  Closure closure = {.items = arena_alloc(count + 1, sizeof *closure.items)};
+  for (size_t i = 0; i < count; i++) {
+    yyjson_val *size = yyjson_obj_get(items[i].value, "narSize");
+    const char *deriver = yyjson_get_str(yyjson_obj_get(items[i].value, "deriver"));
+    if (!items[i].name || !yyjson_is_int(size)) return (Closure){0};
     closure.items[closure.count++] = (StorePath){
-      .path = full_path(yyjson_get_str(name)),
+      .path = full_path(items[i].name),
       .deriver = str_copy(deriver ? deriver : ""),
       .size = (long long)yyjson_get_sint(size),
     };
   }
   if (closure.count) qsort(closure.items, closure.count, sizeof *closure.items, compare_paths);
-  names = yyjson_obj_iter_with(info);
-  for (yyjson_val *name; (name = yyjson_obj_iter_next(&names));) {
-    StorePath *item = (StorePath *)closure_find(&closure, full_path(yyjson_get_str(name)));
-    yyjson_val *references = yyjson_obj_get(yyjson_obj_iter_get_val(name), "references");
+  for (size_t i = 0; i < count; i++) {
+    StorePath *item = (StorePath *)closure_find(&closure, full_path(items[i].name));
+    yyjson_val *references = yyjson_obj_get(items[i].value, "references");
     if (item->references || !read_references(&closure, item, references)) return (Closure){0};
   }
   return closure;
@@ -86,7 +103,7 @@ static Closure read_closure(yyjson_val *root) {
 bool closure_finish(const Running *running, const StrList *paths, Closure *closure) {
   if (!running->child) return true; /* nothing to ask */
   RunResult answer = run_finish(running, NULL);
-  /* Before 2.33, Nix does not know the option, and always uses layout 1. */
+  /* Nix before 2.33 and Lix do not know the option, and always use a layout of their own. */
   if (answer.status != 0 && strstr(answer.error, FORMAT_OPTION)) {
     run_result_free(&answer);
     Running again = start(paths, false);
@@ -96,7 +113,10 @@ bool closure_finish(const Running *running, const StrList *paths, Closure *closu
     yyjson_doc *json = yyjson_read(answer.out, strlen(answer.out), 0);
     *closure = read_closure(yyjson_doc_get_root(json));
     yyjson_doc_free(json);
-    if (!closure->count) ui_error("nix path-info gave no usable answer");
+    if (!closure_has_all(closure, paths)) {
+      ui_error("nix path-info gave no usable answer");
+      *closure = (Closure){0};
+    }
   } else {
     ui_error("%s", run_nix_error(&answer));
   }

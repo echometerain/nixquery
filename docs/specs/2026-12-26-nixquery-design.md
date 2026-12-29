@@ -245,8 +245,8 @@ this data is not stored.
 Meanwhile one `nix path-info --json --recursive` reads the references, size and deriver of everything
 the profiles need. `dependents`, `depends on` and `with dependencies` are worked out from that, because
 a `nix-store` for each question takes longer in all: `info firefox` took 0.5 s instead of 0.26 s. It asks for `--json-format 2`, as the
-default layout may change. Nix before 2.33 refuses that option, so it is asked again without it, and gives
-the same data in layout 1. If the answer cannot be used, that is an error. A second `nix path-info` is needed
+default layout may change. Nix before 2.33 and Lix refuse that option, so they are asked again without it, and
+give the same data in layout 1, or in Lix's own. If the answer cannot be used, that is an error. A second `nix path-info` is needed
 only for a hidden package that nothing in the profiles needs. `deps-on` works the same way.
 
 An installed package is recognised by its attribute. Its store path is worked out only if an
